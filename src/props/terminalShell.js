@@ -19,10 +19,18 @@ import { mulberry32 } from '../core/rng.js';
 // whatever follows it ignored; help, ls and Tab know nothing of it). It asks onPicture('mars') for its picture. Taken
 // (true), the shell is locked: no prompt, every key swallowed, the rest of the line dropped, until release() gives a
 // fresh prompt under the command (nothing else is printed). Not taken, it prints one line: no carrier.
+//
+// ~/Employees.xlsx, run, opens full screen as a spreadsheet over the scrollback (shell.sheet; never saved): STAFF
+// made-up employees, drawn from `random` the first time it's opened and the same after, each with a hire date, a
+// salary, and for some of them one more date under a column with no name, in red, every one of them still to come
+// (after now(), the player's own today). The arrows, Tab and Enter move the cell pointer (the formula bar shows its
+// cell), any other key just says it's read-only; q or Ctrl+C closes it (closeSheet(), which the terminal's Escape and
+// click call too) and the prompt is back under the command.
 
 export const COLS = 64, ROWS = 24;
-// Attributes: brightness level in the low two bits, bold (the heavier glyphs) in bit 2.
-export const DIM = 0, NORM = 1, BRIGHT = 2, HOT = 3, BOLD = 4;
+// Attributes: brightness level in the low two bits, bold (the heavier glyphs) in bit 2, red in bit 3 (the strokes in
+// red phosphor instead of blue), inverse in bit 4 (the cell lit, its character dark in it, as the cursor is).
+export const DIM = 0, NORM = 1, BRIGHT = 2, HOT = 3, BOLD = 4, RED = 8, INV = 16;
 // Every character outside printable ASCII the shell ever prints (the renderer builds glyphs for exactly these).
 const MOJI = 'ÃÂ¤¦§¨©«¬®¯°±²³µ¶¸¹º»¼½¾¿ÐÞßðþÿæøåØÆ¡¢£¥à';
 export const EXTRA_GLYPHS = '·░▒▓█●▶─│┌┐└┘├┤┬┴┼' + MOJI;
@@ -46,6 +54,16 @@ const SECRET = 'REMOTE_TRANSFORM', PICTURE = 'mars';
 const NO_CARRIER = 'REMOTE_TRANSFORM: no carrier';
 const MAX_INPUT = 240;
 
+// Employees.xlsx: its columns (A..D; width in cells, the leading space included), and who's on it.
+const SHEET_COLS = [{ w: 20, head: 'Name' }, { w: 12, head: 'Hire Date' }, { w: 12, head: '' }, { w: 12, head: 'Salary', right: true }];
+const STAFF = 18;   // (with the header, the 19 rows the screen has room for)
+const FIRST = ['Marjorie', 'Dale', 'Rosalind', 'Curtis', 'Wendell', 'Paula', 'Glen', 'Theresa', 'Howard', 'Lorraine', 'Russell',
+  'Bernice', 'Duane', 'Arlene', 'Leon', 'Gloria', 'Vernon', 'Sylvia', 'Clifford', 'June', 'Martin', 'Irene', 'Floyd', 'Doris',
+  'Calvin', 'Nadine', 'Elliot', 'Ruth', 'Gordon', 'Della', 'Neil', 'Eileen', 'Walter', 'Beverly', 'Roy', 'Lucille'];
+const LAST = ['Aldana', 'Brekke', 'Castillo', 'Dunmore', 'Easley', 'Fairbanks', 'Garrow', 'Haskins', 'Ivers', 'Jessop', 'Kowal',
+  'Lindqvist', 'Marsh', 'Novak', 'Okafor', 'Pruitt', 'Quinlan', 'Ramsey', 'Sorensen', 'Talbot', 'Underhill', 'Vance', 'Whitlock',
+  'Yates', 'Zeller', 'Abernathy', 'Bramwell', 'Coyle', 'Delgado', 'Ferris', 'Halloran', 'Mercer', 'Pike', 'Steiner', 'Toomey'];
+
 const HELP = [
   '  ls [-a] [-l] [dir]   list a directory',
   '  cd <dir>             change directory  (cd .. goes up)',
@@ -67,7 +85,7 @@ const NETWORK = new Set(['ssh', 'ping', 'curl', 'wget']);
 const ERR = { ENOENT: 'No such file or directory', ENOTDIR: 'Not a directory', EACCES: 'Permission denied', EISDIR: 'Is a directory' };
 
 // ---- the filesystem ----
-// dir: { type 'dir', children, owner, date, denied }; file: { type 'file', kind (text | elf | script | jpeg | core),
+// dir: { type 'dir', children, owner, date, denied }; file: { type 'file', kind (text | elf | script | jpeg | xlsx | core),
 // text (a string, or (state) => string for the files that change once rocks.exe has run), exec, size, owner, date }.
 // A directory's children have no prototype, so a typed name like `constructor` or `__proto__` finds nothing.
 function buildFs() {
@@ -104,6 +122,8 @@ function buildFs() {
           '[ ] order more coffee',
           '[ ] water the plant (which plant?)',
         ], 'Sep 13 06:01'),
+        // (a spreadsheet, so a zip inside: cat prints its garbage; run, it opens in the shell's own viewer)
+        'Employees.xlsx': { type: 'file', kind: 'xlsx', exec: true, run: 'sheet', size: 18342, owner: 'operator', date: 'Sep 13 05:51' },
         '.bash_history': op(['ls', 'cd mail', 'cat 003-survey.txt', 'cd /opt/survey', 'ls', 'cd bin', './rocks.exe --dry-run', 'cd ~', 'clear'], 'Sep 12 18:29'),
         '.profile': op(["export PS1='\\u@\\h:\\w\\$ '", 'export PATH=/bin:/opt/radar', "alias ll='ls -l'"], 'Jun  4 10:02'),
         mail: dir({
@@ -186,7 +206,7 @@ function mojibake(path, kind) {
   let h = 2166136261;
   for (let i = 0; i < path.length; i++) h = Math.imul(h ^ path.charCodeAt(i), 16777619);
   const r = mulberry32(h >>> 0);
-  const lead = kind === 'jpeg' ? 'ÿØÿà JFIF' : 'ELF¤';
+  const lead = kind === 'jpeg' ? 'ÿØÿà JFIF' : kind === 'xlsx' ? 'PK¤¦' : 'ELF¤';
   const pool = MOJI + MOJI + '@^~`{}|<>#$%&*+=?PKH_;:';
   let s = lead;
   const n = 46 + Math.floor(r() * 14);
@@ -228,8 +248,9 @@ function tokenize(line, env) {
 }
 
 // coords: () => bool, whether the observatory's coordinates are in (rocks.exe won't run without them; a shell made
-// without it is a new game's: they aren't).
-export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = COLS, rows = ROWS, random = Math.random, coords = () => false } = {}) {
+// without it is a new game's: they aren't). now: () => ms, the real clock (Employees.xlsx's dates are counted from it).
+export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = COLS, rows = ROWS, random = Math.random, coords = () => false,
+  now = () => Date.now() } = {}) {
   const fs = buildFs();
   const st = () => state();
   const lines = [];
@@ -241,6 +262,8 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
   // The running program: { t, line, phase: 'dots' | 'feed' | 'tail', wait, timeout, taken (onRun took it), said }.
   let run = null;
   let pic = null;                      // the picture on the tube (REMOTE_TRANSFORM): its name while the shell is locked
+  let sheet = null;                    // Employees.xlsx while it's open: { row, col, readOnly }
+  let staff = null;                    // ...and who's on it (made up the first time it's opened)
   let lastTab = null;                  // the completion list shown by the last Tab (a second Tab doesn't repeat it)
   let sink = null;                     // output captured for a pipe
 
@@ -253,9 +276,10 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     get busy() { return !!run; },
     get phase() { return run?.phase ?? null; },   // rocks.exe's: 'dots', 'feed' (the cutscene's), 'tail', or null
     get locked() { return !!pic; },               // a picture has the tube: no prompt, no input (not busy: nothing runs)
+    get sheet() { return !!sheet; },              // Employees.xlsx is open: keys move its pointer (not busy either)
     get input() { return buf; },
     get cursor() { return cur; },
-    key, exec, update, screen, returnFromFeed, release, complete, resolve: lookup, prompt: () => promptSegs(),
+    key, exec, update, screen, returnFromFeed, release, closeSheet, complete, resolve: lookup, prompt: () => promptSegs(),
     reset,
   };
   const touch = () => { shell.version++; };
@@ -460,6 +484,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
       if (r.err) { out(`${p}: cannot open '${p}' (${ERR[r.err]})`); continue; }
       const n = r.node;
       const what = isDir(n) ? 'directory' : n.kind === 'jpeg' ? 'JPEG image data, JFIF standard 1.01'
+        : n.kind === 'xlsx' ? 'Microsoft Excel 2007+'
         : n.kind === 'elf' ? 'ELF 32-bit executable, Motorola m68k' : n.kind === 'core' ? "core file, from 'sweepd'"
           : n.kind === 'script' ? 'POSIX shell script, ASCII text executable' : 'ASCII text';
       out(`${p}: ${what}`);
@@ -497,6 +522,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     if (node.run === 'sweepd') { out('sweepd: already running (pid 212)'); return; }
     if (node.run === 'calib') { out('calib.sh: line 3: /dev/theodolite: No such device'); return; }
     if (node.run === 'rocks') { rocks(args); return; }
+    if (node.run === 'sheet') { openSheet(); return; }
     out(`bash: ${shown}: cannot execute binary file`);
   }
   // A path typed as a command (or given to sh / run / ...): run it, or say why not.
@@ -533,6 +559,99 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     pic = null;
     histIdx = history.length;
     touch();
+  }
+
+  // ---- Employees.xlsx ----
+  const mdy = (d) => `${String(d.getMonth() + 1).padStart(2, '0')}/${String(d.getDate()).padStart(2, '0')}/${d.getFullYear()}`;
+  const money = (n) => '$' + String(n).replace(/\B(?=(\d{3})+(?!\d))/g, ',');
+  // Who's on it: no two sharing a first or a last name; hired some day in the 26 years before this one, paid $29,000
+  // to $128,900. The other date only for some of them, 7 to 11 of the 18 (the rest blank): two days to five years from
+  // today, more of them soon than late. Sorted by hire date, as HR would keep it.
+  function hire() {
+    const t = new Date(now()), y = t.getFullYear(), m = t.getMonth(), d = t.getDate();
+    const first = [...FIRST], last = [...LAST];
+    const take = (pool) => pool.splice(Math.floor(random() * pool.length), 1)[0];
+    const list = [];
+    while (list.length < STAFF) {
+      const name = take(first) + ' ' + take(last);
+      const hired = new Date(y - 1 - Math.floor(random() * 26), Math.floor(random() * 12), 1 + Math.floor(random() * 28));
+      list.push({ name, hired, due: null, pay: (290 + Math.floor(random() * 1000)) * 100 });
+    }
+    const marked = [...list];
+    for (let k = 7 + Math.floor(random() * 5); k > 0; k--) take(marked).due = new Date(y, m, d + 2 + Math.floor(random() * random() * 1825));
+    return list.sort((a, b) => a.hired - b.hired);
+  }
+  // Row r's cell in column c (row 0 the header), and what the formula bar shows for it (a salary as the number it is).
+  function cell(r, c) {
+    if (r === 0) return SHEET_COLS[c].head;
+    const e = staff[r - 1];
+    return [e.name, mdy(e.hired), e.due ? mdy(e.due) : '', money(e.pay)][c];
+  }
+  const formula = (r, c) => (r > 0 && c === 3 ? String(staff[r - 1].pay) : cell(r, c));
+  function openSheet() {
+    staff ??= hire();
+    sheet = { row: 0, col: 0, readOnly: false };
+    touch();
+  }
+  // Closed: the prompt's back, under the command that opened it.
+  function closeSheet() {
+    if (!sheet) return;
+    sheet = null;
+    histIdx = history.length;
+    touch();
+  }
+  // A key while it's open: the pointer moves, q or Ctrl+C closes it, and anything that would type is refused.
+  function sheetKey(e, ctrl) {
+    const k = e.key;
+    if (ctrl) { if (ctrlLetter(e) === 'c') closeSheet(); return; }
+    if (k === 'q' || k === 'Q') { closeSheet(); return; }
+    const move = (dr, dc) => {
+      sheet.row = Math.max(0, Math.min(STAFF, sheet.row + dr));
+      sheet.col = Math.max(0, Math.min(SHEET_COLS.length - 1, sheet.col + dc));
+    };
+    const was = `${sheet.row},${sheet.col},${sheet.readOnly}`;
+    sheet.readOnly = false;
+    switch (k) {
+      case 'ArrowUp': move(-1, 0); break;
+      case 'ArrowDown': case 'Enter': move(1, 0); break;
+      case 'ArrowLeft': move(0, -1); break;
+      case 'ArrowRight': move(0, 1); break;
+      case 'Tab': move(0, e.shiftKey ? -1 : 1); break;
+      case 'Home': sheet.col = 0; break;
+      case 'End': sheet.col = SHEET_COLS.length - 1; break;
+      case 'PageUp': sheet.row = 0; break;
+      case 'PageDown': sheet.row = STAFF; break;
+      default: sheet.readOnly = k.length === 1 || k === 'Backspace' || k === 'Delete';
+    }
+    if (`${sheet.row},${sheet.col},${sheet.readOnly}` !== was) touch();
+  }
+  // It on the screen: a title bar, the formula bar, the column letters over a rule, the header and STAFF rows (the
+  // unnamed column in red, the pointer's cell in inverse), and the status line at the bottom.
+  function sheetRows() {
+    const vr = [];
+    const line = (segs) => {
+      let t = ''; const a = [];
+      for (const [s, at] of segs) { t += s; for (let i = 0; i < s.length; i++) a.push(at); }
+      vr.push({ t: t.slice(0, cols), a: a.slice(0, cols) });
+    };
+    const { row, col } = sheet, NUM = 4, tab = 'Sheet1 ';
+    line([[' Employees.xlsx'.padEnd(cols - tab.length) + tab, INV | DIM]]);
+    line([[' ' + ('ABCD'[col] + (row + 1)).padEnd(5), BRIGHT | BOLD], ['fx │ ', DIM], [formula(row, col), NORM]]);
+    line([[' '.repeat(NUM), DIM], ...SHEET_COLS.flatMap((c, j) => [['│', DIM], [(' ' + 'ABCD'[j]).padEnd(c.w), j === col ? BRIGHT | BOLD : DIM]])]);
+    line([['─'.repeat(NUM) + SHEET_COLS.map((c) => '┼' + '─'.repeat(c.w)).join(''), DIM]]);
+    for (let r = 0; r <= STAFF; r++) {
+      line([[String(r + 1).padStart(NUM - 1) + ' ', r === row ? BRIGHT | BOLD : DIM], ...SHEET_COLS.flatMap((c, j) => {
+        const s = cell(r, j);
+        const at = (r === 0 ? BRIGHT | BOLD : j === 2 ? RED | BRIGHT : NORM) | (r === row && j === col ? INV : 0);
+        return [['│', DIM], [c.right && r > 0 ? s.padStart(c.w - 1) + ' ' : (' ' + s).padEnd(c.w), at]];
+      })]);
+    }
+    const body = vr.slice(0, rows - 1);
+    while (body.length < rows - 1) body.push({ t: '', a: [] });
+    vr.length = 0;
+    const keys = 'arrows move · q closes ';
+    line(sheet.readOnly ? [[' READ-ONLY'.padEnd(cols - keys.length), HOT | BOLD], [keys, DIM]] : [[' READY'.padEnd(cols - keys.length), DIM], [keys, DIM]]);
+    return [...body, ...vr];
   }
 
   function command(name, args, piped) {
@@ -610,7 +729,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
       else groups[groups.length - 1].push(t);
     }
     for (const g of groups) {
-      if (run || pic) break;   // a program (or the picture) took over: the rest of the line is dropped
+      if (run || pic || sheet) break;   // a program (the picture, the sheet) took over: the rest of the line is dropped
       if (!g.length) continue;
       const redir = g.findIndex((t) => t.op === '>' || t.op === '>>');
       if (redir >= 0) {
@@ -625,7 +744,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
       let piped = null;
       for (let i = 0; i < stages.length; i++) {
         if (i < stages.length - 1) { sink = []; simple(stages[i], piped); piped = sink; sink = null; } else simple(stages[i], piped);
-        if (run || pic) break;   // a program took over: the rest of the pipe is dropped too
+        if (run || pic || sheet) break;   // a program took over: the rest of the pipe is dropped too
       }
     }
   }
@@ -695,12 +814,14 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
   }
 
   // A key (a KeyboardEvent-like { key, code, ctrlKey, metaKey, altKey, shiftKey }). Returns the sound to play:
-  // 'key', 'keyEnter' or null. While a program runs, or a picture has the tube, every key is ignored (but still clicks).
+  // 'key', 'keyEnter' or null. While a program runs, or a picture has the tube, every key is ignored (but still clicks);
+  // while Employees.xlsx is open, they're its own.
   function key(e) {
     const k = e.key;
     const ctrl = (e.ctrlKey || e.metaKey) && !e.altKey;
     const sound = k === 'Enter' ? 'keyEnter' : /^(Shift|Control|Alt|Meta|CapsLock)$/.test(k) ? null : 'key';
     if (run || pic) return sound;
+    if (sheet) { sheetKey(e, ctrl); return sound; }
     if (k !== 'PageUp' && k !== 'PageDown' && sound && scroll) { scroll = 0; touch(); }
     if (k !== 'Tab') lastTab = null;
     if (ctrl) {
@@ -744,7 +865,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
 
   // Runs a line as if typed and Enter pressed (console / tests). Returns the output lines' text.
   function exec(line) {
-    if (run || pic) return [];
+    if (run || pic || sheet) return [];
     buf = String(line); cur = buf.length;
     const n0 = shell.pushed;
     submit();
@@ -851,6 +972,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
 
   // What's on screen: rows (exactly `rows` of them, top to bottom) and the cursor { col, row, show }.
   function screen() {
+    if (sheet) return { rows: sheetRows(), cursor: { col: 0, row: 0, show: false }, scroll: 0 };
     const vr = visualRows();
     let curRow, curCol;
     if (run || pic) {
@@ -876,7 +998,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     outText(textOf(lookup('/etc/motd', '/').node));
     lines[0].a = BRIGHT | BOLD;
     out('');
-    buf = ''; cur = 0; run = null; pic = null; scroll = 0; histIdx = history.length;
+    buf = ''; cur = 0; run = null; pic = null; sheet = null; scroll = 0; histIdx = history.length;
     touch();
   }
   reset();

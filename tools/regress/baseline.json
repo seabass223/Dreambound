@@ -6779,6 +6779,18 @@
      "position": "20f657caab4055e10f5dfce70dda92c6"
     },
     {
+     "name": "",
+     "material": "bunker-note",
+     "verts": 81,
+     "position": "9edc614d39c7cfaef44e45ba8e2b1c56"
+    },
+    {
+     "name": "",
+     "material": "bunker-note-back",
+     "verts": 81,
+     "position": "8b5c1ab17bbc8facb441b4010f0bb081"
+    },
+    {
      "name": "tower-props",
      "material": "MeshStandardMaterial",
      "verts": 280,
@@ -11702,5 +11714,5 @@
   "missing": [],
   "unrecordable": []
  },
- "tree": "f982b7414753808c"
+ "tree": "9a73d85c508ce683"
 }

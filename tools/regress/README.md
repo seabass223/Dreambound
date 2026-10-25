@@ -179,10 +179,17 @@ them. For rocks.exe and the Rocks boulders (from the repo root, e.g. `node tools
 
 Record the baseline once the tree is ready (`--update-baseline`, which refuses a nondeterministic run and a tree
 edited during the run, and stamps the tree hash into both files; compare prints it). The current baseline is from
-tree `f982b7414753808c` (2026-10-03, flags off, 2385 route cases, 62 of them failing, all pre-existing), recorded
-for the Mountain's spur: a branch of the switchback path (`world/mountainPath.js`, placed by `stacks/mountain.js`)
-that leaves it at the shed door, rounds the shed and follows the foot of the mountain toward the mine for some 30 m,
-then peters out. It is laid on the cap as built (no bed cut in it, no collider of its own), its verges are placed
+tree `9a73d85c508ce683` (2026-10-25, flags off, 2385 route cases, 62 of them failing, all pre-existing), recorded
+for the bunker's sticky note (`src/props/bunkerNote.js`, on the locker by the foot of the stair). Against the one
+before it changed only `stacks.tower.group`: two meshes added, the note's face (`bunker-note`) and back
+(`bunker-note-back`), 81 vertices each, the room's meshes after them shifted along. The routes are the same but for
+the tree stamp. (Employees.xlsx and the terminal's red and inverse text live in the shell and the screen's shader,
+which the harness doesn't record.)
+
+The one before, tree `f982b7414753808c` (2026-10-03, flags off, 2385 route cases, 62 of them failing, all
+pre-existing), was recorded for the Mountain's spur: a branch of the switchback path (`world/mountainPath.js`,
+placed by `stacks/mountain.js`) that leaves it at the shed door, rounds the shed and follows the foot of the mountain
+toward the mine for some 30 m, then peters out. It is laid on the cap as built (no bed cut in it, no collider of its own), its verges are placed
 after everything else on the last stack built, from their own streams, and the grass on its pebbles is hidden once
 the instanced sets are built, so nothing is scattered again. (It was first recorded from tree `e33bd5bcd61ddf60`; the
 review then moved one edging board that lay back over its neighbour's end inside the U-turn and let the tread's edge
@@ -214,7 +221,7 @@ before (tree `90df2826e89f1dd1`) is accounted for:
   spur has none: you walk on the cap under it), so no walk and no fall moved.
 - `--stages` against it: what failed against the one before (below) fails the same way, and nothing of the spur's.
 
-The one before, tree `90df2826e89f1dd1` (2026-10-02), was recorded for the endgame: the rope bridge Rocks → End
+Before it, tree `90df2826e89f1dd1` (2026-10-02) was recorded for the endgame: the rope bridge Rocks → End
 replaced by the gatehouse on the Rocks rim and its stairs, the End pedestal, the storm. Its diffs against the one
 before it (tree `ace5a6c40216d199`):
 

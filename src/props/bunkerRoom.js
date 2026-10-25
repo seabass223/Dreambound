@@ -5,6 +5,7 @@ import { patchMaterial } from '../render/materials.js';
 import { atmo, atmoState } from '../render/atmosphere.js';
 import { SCREEN_FRAG, UV_VERT } from '../render/crt.js';
 import { createTerminal, bunkerPowered } from './terminal.js';
+import { placeBunkerNote } from './bunkerNote.js';
 
 // The survey relay room at the bottom of the Tower's bunker stair (world/bunker.js), modeled, textured and lit in
 // Blender (tools/blender/bunker_design.py): block walls, a polished concrete floor, orange cabinets, a workbench with the
@@ -499,6 +500,9 @@ export function placeBunkerRoom(ctx, asset, { F, P, parent, near, inside, inCar 
     // Its power LED: the indicator lamp nearest the glass (bunker_design.py terminal(): on the chin, 0.3 m off).
     if (meshes['glow@led']) ledU.uTermLedId.value = nearestLed(meshes['glow@led'].geometry, termGeo, 0.45);
   }
+
+  // ---- the sticky note on the locker (props/bunkerNote.js): the terminal's way up to where rocks.exe lives ----
+  placeBunkerNote(ctx, { parent: view });
 
   // ---- the pendants in the shared light pool (lighting the plate, the doors and the stair), only while you're in the
   // bunker or the car at its end: nothing of theirs shines up through the ground onto the grass. The site claims the

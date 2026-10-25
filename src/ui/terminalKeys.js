@@ -13,7 +13,8 @@ import { ctrlLetter } from '../props/terminalShell.js';
 // While the tube shows its picture (REMOTE_TRANSFORM, term.picture), none of those stands you up: term.leave() puts the
 // picture away instead, as does any key (term.key), and the pill says so ("Back": Esc, a click or any key). Escape lets
 // the mouse go as it does so, and you are still seated: a click that only takes the mouse back (core/input.js: no
-// press) puts a picture away all the same.
+// press) puts a picture away all the same. Employees.xlsx open (term.shell.sheet) is the same, but for its own keys:
+// they move its pointer, and only Q closes it.
 
 const CSS = `
 .term-exit { position: fixed; top: 22px; right: 22px; z-index: 20; display: flex; align-items: center; gap: 10px;
@@ -63,7 +64,7 @@ export function installTerminalKeys({ ctx, uiOpen = () => false }) {
   const onDown = (e) => {
     if (e.button !== 0 || document.pointerLockElement || el.contains(e.target)) return;
     const t = live();
-    if (t?.picture) t.leave();
+    if (t?.picture || t?.shell.sheet) t.leave();
   };
   addEventListener('keydown', onKey, true);
   addEventListener('keyup', onUp, true);   // (only watched: Input still gets it)
@@ -82,14 +83,19 @@ export function installTerminalKeys({ ctx, uiOpen = () => false }) {
   el.addEventListener('click', (e) => { e.stopPropagation(); term()?.leave(); });
   el.addEventListener('mousedown', (e) => e.stopPropagation());
   document.body.appendChild(el);
-  let shown = false, back = false, raf = 0;
+  let shown = false, back = '', raf = 0;
   const tick = () => {
     const t = term();
     const on = !!(t?.active() && !uiOpen() && !ctx.inSequence?.() && !t.shell.busy);
     if (on !== shown) { shown = on; el.classList.toggle('on', on); }
-    // The picture up: Esc and a click put it away (so does any key) and you stay in the chair.
-    const pic = !!t?.picture;
-    if (pic !== back) { back = pic; what.textContent = pic ? 'Back' : 'Leave'; how.textContent = pic ? 'click or any key' : 'or click'; }
+    // The picture up: Esc and a click put it away (so does any key) and you stay in the chair. The spreadsheet open:
+    // Esc and a click close it (so does Q).
+    const mode = t?.picture ? 'pic' : t?.shell.sheet ? 'sheet' : '';
+    if (mode !== back) {
+      back = mode;
+      what.textContent = mode === 'pic' ? 'Back' : mode === 'sheet' ? 'Close' : 'Leave';
+      how.textContent = mode === 'pic' ? 'click or any key' : mode === 'sheet' ? 'click or Q' : 'or click';
+    }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);

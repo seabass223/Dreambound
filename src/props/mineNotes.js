@@ -250,7 +250,7 @@ function finish(c) {
 // and lit straight on from that close it burned out white for a moment. Its lit colour (before tone mapping) eases
 // over a knee toward a ceiling instead, which leaves it as it was everywhere it already read well, the held pose too.
 const PAPER_KNEE = 0.75, PAPER_CEIL = 1.0;
-function paperCap(m) {
+export function paperCap(m) {
   const base = m.onBeforeCompile, key = m.customProgramCacheKey;
   m.onBeforeCompile = (shader, renderer) => {
     base(shader, renderer);

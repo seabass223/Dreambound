@@ -12,7 +12,7 @@ const DEFAULTS = {
   walk: 1,
   headBob: 1,          // how much the view bobs and sways as you walk (player/controller.js bobScale): 1 all, 0 none
   gamma: 1,
-  darkLift: false,     // lift the gamma a little at dusk, night and dawn (by the sun's altitude)
+  darkLift: true,      // lift the gamma a little at dusk, night and dawn (by the sun's altitude)
   brightness: 1,
   pauseCycle: false,
   shadows: '#808080',

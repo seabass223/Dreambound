@@ -27,6 +27,10 @@ import { createShell, COLS, ROWS, EXTRA_GLYPHS, NORM } from './terminalShell.js'
 // Meanwhile the shell is locked and nothing stands you up: a click, Escape or any key (everything that goes through
 // term.leave(), and term.key()) puts the picture away instead (it collapses to a line and is gone) and you are back at
 // a fresh prompt, still seated. It goes dark with the tube if the power dies, and isn't saved.
+//
+// Employees.xlsx (in the operator's home) opens full screen in the shell's own spreadsheet viewer: its unnamed column
+// is drawn in red phosphor (the RED attribute) and its cell pointer in inverse video (INV). Escape, a click (term.leave())
+// or q closes it, and you're still seated at a fresh prompt.
 
 // Whether the bunker has power: Home and Mountain both shed (no cave built, as in some tests: always).
 export const bunkerPowered = (ctx) => !ctx.power || (ctx.power.dome === false && ctx.power.mountain === false);
@@ -179,6 +183,9 @@ uniform vec4 uLevels;      // brightness of the four attribute levels: dim, norm
 uniform vec3 uTint;        // the phosphor
 uniform vec3 uHot;         // what the brightest strokes go toward
 uniform vec3 uHalo;        // the glow round them
+uniform vec3 uRed;         // the same three for the red attribute's strokes
+uniform vec3 uRedHot;
+uniform vec3 uRedHalo;
 uniform vec3 uBack;        // the unlit tube
 uniform vec4 uLook;        // curvature, glow, scanline depth, gain
 uniform sampler2D uPic;    // REMOTE_TRANSFORM's picture (sRGB, its top row first; one black texel when there is none)
@@ -207,11 +214,12 @@ vec2 glyph(float gi, float bold, vec2 f, vec2 gx, vec2 gy) {
   vec2 uv = (s + uSlot.zw) / uSlot.xy + f * sc;
   return textureGrad(uAtlas, uv, gx * sc, gy * sc).rg;
 }
-// The text at g (in cells): x the strokes of this cell, y the glow from it and its eight neighbours.
-vec2 textAt(vec2 g, vec2 gx, vec2 gy, bool withGlow) {
+// The text at g (in cells): x the strokes of this cell, y the glow from it and its eight neighbours; z and w the same
+// of the red cells alone (a cell is red or it isn't, so z is x or 0).
+vec4 textAt(vec2 g, vec2 gx, vec2 gy, bool withGlow) {
   vec2 cell = floor(g), f = g - cell;
   vec2 padIn = uSlot.zw / (1.0 - 2.0 * uSlot.zw);
-  vec2 r = vec2(0.0);
+  vec4 r = vec4(0.0);
   for (int j = -1; j <= 1; j++) {
     for (int i = -1; i <= 1; i++) {
       vec2 d = vec2(float(i), float(j));
@@ -230,18 +238,20 @@ vec2 textAt(vec2 g, vec2 gx, vec2 gy, bool withGlow) {
         }
       }
       bool cur = uCursor.z > 0.5 && cc.x == uCursor.x && cc.y == uCursor.y;
-      if (gi < 0.5 && !cur) continue;
-      float bold = step(4.0, mod(a, 8.0));
+      bool inv = mod(a, 32.0) >= 16.0;
+      if (gi < 0.5 && !cur && !inv) continue;
+      float bold = step(4.0, mod(a, 8.0)), red = step(8.0, mod(a, 16.0));
       vec2 s = glyph(gi, bold, ff, gx, gy);
       float lv = levelOf(a);
-      if (cur) {
-        // The block cursor: the cell lit, its character dark in it.
+      if (cur || inv) {
+        // The block cursor, and inverse video: the cell lit, its character dark in it.
         vec2 b = glyph(uFull, 0.0, ff, gx, gy);
         s = vec2(b.x * (1.0 - s.x), b.y);
-        lv = max(lv, uLevels.y);
+        if (cur) lv = max(lv, uLevels.y);
       }
-      if (centre) r.x = s.x * lv;
+      if (centre) { r.x = s.x * lv; r.z = r.x * red; }
       r.y += s.y * lv;
+      r.w += s.y * lv * red;
     }
   }
   return r;
@@ -268,17 +278,19 @@ void main() {
     g.y = mod(g.y + floor(uTime * 9.0) * 0.37 * uGrid.y * max(0.0, gl - 0.7), uGrid.y + 2.0);
   }
   float txt = 1.0 - uPicA.x;                   // (the text gives the tube up to the picture)
-  vec2 t = vec2(0.0);
+  vec4 t = vec4(0.0);
   if (txt > 0.0) t = textAt(g, gx, gy, true) * txt;
-  vec3 split = vec3(t.x);
+  float core = t.x - t.z;                      // (the blue strokes: the red are drawn after)
+  vec3 split = vec3(core);
   if (gl > 0.02 && txt > 0.0) {
     float sh = 0.45 * gl + 0.25 * bandOn;
-    split.r = textAt(g + vec2(sh, 0.0), gx, gy, false).x * txt;
-    split.b = textAt(g - vec2(sh, 0.0), gx, gy, false).x * txt;
+    vec4 tr = textAt(g + vec2(sh, 0.0), gx, gy, false), tb = textAt(g - vec2(sh, 0.0), gx, gy, false);
+    split.r = (tr.x - tr.z) * txt;
+    split.b = (tb.x - tb.z) * txt;
   }
-  float core = t.x;
-  vec3 col = uHalo * t.y * uLook.y;                                         // the halo
+  vec3 col = (uHalo * (t.y - t.w) + uRedHalo * t.w) * uLook.y;              // the halo
   col += mix(uTint, uHot, smoothstep(0.45, 1.35, core)) * split;            // the strokes, whiter where brightest
+  col += mix(uRed, uRedHot, smoothstep(0.45, 1.35, t.z)) * t.z;
   // The picture, in its own colours, filling the tube (its raster the bulged 0..1, so its edges bow a little inside
   // the glass's). It arrives as a slow-scan frame: drawn down the glass a line at a time behind the beam's bright line,
   // the newest lines noisy, a few dropped, and not yet locked sideways; then steady, with a little grain. Put away, it
@@ -347,7 +359,7 @@ void main() {
 //   0..1, following powered() (bunkerRoom.js dims the screen's glint by it). picture: what the picture is doing ('dark',
 //   'scan', 'hold', or 'out' as it is put away), null when the tube shows the shell; while it isn't null, leave() puts
 //   the picture away and returns false (nobody stands up), and key() does the same with any key; leave() goes on
-//   returning false until PICTURE.guard after that.
+//   returning false until PICTURE.guard after that. The same with Employees.xlsx open (shell.sheet): leave() closes it.
 export function createTerminal(ctx, { screen, seat, keyboard = null, picture = null, cols = COLS, rows = ROWS }) {
   ctx.state ??= {};
   const getState = () => (ctx.state.terminal ||= { ran: false, cwd: '/home/operator' });
@@ -375,6 +387,10 @@ export function createTerminal(ctx, { screen, seat, keyboard = null, picture = n
     uTint: { value: new THREE.Color(0.12, 0.32, 1.0) },
     uHot: { value: new THREE.Color(0.62, 0.8, 1.0) },
     uHalo: { value: new THREE.Color(0.05, 0.2, 1.0) },
+    // (red's halo a third of blue's: red weighs about three times as much in what the eye sees as bright)
+    uRed: { value: new THREE.Color(1.0, 0.12, 0.07) },
+    uRedHot: { value: new THREE.Color(1.0, 0.45, 0.35) },
+    uRedHalo: { value: new THREE.Color(0.34, 0.03, 0.015) },
     uBack: { value: new THREE.Color(0.004, 0.009, 0.022) },
     uLook: { value: new THREE.Vector4(0.085, 0.75, 0.38, 1.0) },
     uPic: { value: picture?.isTexture && picture.image ? picture : noPic },
@@ -500,6 +516,8 @@ export function createTerminal(ctx, { screen, seat, keyboard = null, picture = n
     // (Not while rocks.exe runs: from its first dot until it has had its say the player stays in the chair.)
     leave() {
       if (showing()) { dismiss(); return false; }
+      // (Employees.xlsx open: closed, and nobody stands either, the same guard after it)
+      if (shell.sheet) { shell.closeSheet(); guard = time + PICTURE.guard; if (shell.version !== drawn) draw(); return false; }
       if (time < guard) return false;
       return active() && !shell.busy ? ctx.player.standUp() : false;
     },
@@ -540,6 +558,7 @@ export function createTerminal(ctx, { screen, seat, keyboard = null, picture = n
       const on = powered();
       level = on ? Math.min(1, level + dt / WARM) : Math.max(0, level - dt / COOL);
       if (pic) updatePicture(dt, on);
+      if (shell.sheet && !active()) shell.closeSheet();   // (out of the chair some other way: Travel, a restored save)
       if (!on && active() && !shell.busy) term.leave();
       U.uLook.value.w = GAIN * (on ? smooth(level) : level * level);
       U.uTime.value = time;
