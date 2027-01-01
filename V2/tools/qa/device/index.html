@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#091921">
+  <title>Device check · Dreambound</title>
+  <link rel="icon" href="../Dreambound/icon-192.png">
+  <link rel="stylesheet" href="./device.css">
+</head>
+<body>
+  <main id="menu">
+    <div class="eyebrow"><span aria-hidden="true">✧</span> Dreambound</div>
+    <h1>Device check</h1>
+    <section id="intro">
+      <p>Follow the light from the cabin to the falls. Six moving views measure how smoothly this browser draws the game at your current settings.</p>
+      <p class="note">Allow about 50 seconds after loading. The first visit can download about 115 MB. Keep this tab visible and hold the same orientation. Sound and saves are off. Readings stay on this device.</p>
+    </section>
+    <section id="report" hidden>
+      <p id="summary"></p>
+      <p id="software" class="note" hidden>Software rendering detected. The CPU drew these scenes. For a GPU reading, run again with hardware acceleration enabled.</p>
+      <table aria-label="Performance by location">
+        <thead><tr><th scope="col">Scene</th><th scope="col">FPS</th><th scope="col">p95 ms</th><th scope="col">Draws</th><th scope="col">Pixels</th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="note">FPS measures animation callbacks after each view settles. In 95% of intervals the next frame arrived within the p95 time shown. Draws are averages. Pixels show the smallest drawing buffer in that view. Results include browser scheduling and adaptive graphics.</p>
+      <p id="few" class="note" hidden>Some views produced fewer than 20 samples. Their p95 readings are approximate.</p>
+    </section>
+    <p id="warning" role="alert" hidden></p>
+    <div class="actions">
+      <button id="run" class="gold" disabled>Run test</button>
+      <a id="save" download="Dreambound-device.json" hidden>Save readings</a>
+      <a href="../Dreambound/" id="play">Play Dreambound <span aria-hidden="true">↗</span></a>
+    </div>
+    <noscript>Enable JavaScript to run the test.</noscript>
+  </main>
+  <section id="track" aria-label="Device check in progress" hidden>
+    <div id="scene"></div>
+    <div id="hud">
+      <div>
+        <strong id="place" aria-live="polite">Loading the islands</strong>
+        <span id="metric">Preparing the renderer</span>
+      </div>
+      <button id="stop">Stop</button>
+    </div>
+    <div id="bar"><i></i></div>
+  </section>
+  <script>
+    if (location.protocol === 'file:') {
+      const note = document.querySelector('#warning');
+      note.hidden = false;
+      note.textContent = 'This test needs a local web server. See the Device check section of Play.txt.';
+    }
+  </script>
+  <script type="module" src="./device.js"></script>
+</body>
+</html>

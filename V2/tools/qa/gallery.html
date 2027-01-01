@@ -1,0 +1,644 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover" />
+    <meta name="color-scheme" content="dark" />
+    <title>Dreambound · Two editions</title>
+    <style>
+      @font-face {
+        font-family: Cinzel;
+        src: url('fonts/title.woff2') format('woff2');
+        font-display: swap;
+      }
+      @font-face {
+        font-family: Manrope;
+        src: url('fonts/interface.woff2') format('woff2');
+        font-weight: 200 800;
+        font-display: swap;
+      }
+      :root {
+        --gold: #efd49e;
+        --paper: #fbf6e9;
+        --muted: #b3c4c9;
+        --edge: #38505a;
+        --line: rgba(201, 224, 225, 0.18);
+        font:
+          500 16px/1.55 Manrope,
+          sans-serif;
+        color: var(--paper);
+        background: #071219;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        background: radial-gradient(ellipse at top, #1a333b 0, transparent 70%), linear-gradient(#0c1922, #060e13);
+        min-height: 100vh;
+        min-height: 100svh;
+        display: grid;
+        place-items: center;
+      }
+      main {
+        width: min(1560px, calc(100% - 4.5vw), max(560px, calc((100svh - 238px) * 16 / 9)));
+        padding: 16px 0 20px;
+        min-width: 0;
+      }
+      header,
+      footer,
+      .nav,
+      .switch,
+      .strip,
+      .settings {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+      }
+      header,
+      footer,
+      .settings {
+        justify-content: space-between;
+      }
+      header {
+        margin: 0 0 16px;
+      }
+      h1 {
+        display: flex;
+        align-items: center;
+        gap: 13px;
+        margin: 0;
+        text-transform: uppercase;
+        letter-spacing: 0.155em;
+        font:
+          400 clamp(19px, 2.4vw, 32px) / 1.25 Cinzel,
+          serif;
+        letter-spacing: 0.135em;
+        color: var(--gold);
+      }
+      h1 svg {
+        width: 1.36em;
+        height: 1.36em;
+      }
+      svg {
+        stroke: currentColor;
+        stroke-width: 1.5;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        fill: none;
+        flex: none;
+        display: block;
+      }
+      button,
+      select {
+        cursor: pointer;
+        font: inherit;
+        color: inherit;
+        touch-action: manipulation;
+        background: transparent;
+      }
+      button,
+      select,
+      summary {
+        min-height: 44px;
+        transition:
+          background 0.15s,
+          color 0.15s;
+      }
+      button,
+      select {
+        border-radius: 7px;
+        border: 1px solid var(--edge);
+      }
+      button {
+        display: grid;
+        place-items: center;
+        padding: 0 11px;
+      }
+      select {
+        max-width: 100%;
+        min-width: 0;
+        padding: 0 12px;
+        background-color: #11252d;
+        text-overflow: ellipsis;
+      }
+      button:hover,
+      select:hover,
+      summary:hover {
+        color: var(--gold);
+        background-color: #213740;
+      }
+      button:focus-visible,
+      select:focus-visible,
+      summary:focus-visible {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      .switch {
+        justify-content: center;
+        gap: 2px;
+        background: #07171ebe;
+        border-radius: 9px;
+        padding: 3px;
+        border: 1px solid var(--edge);
+      }
+      .switch button {
+        min-height: 38px;
+        padding: 0 18px;
+        font-size: 14px;
+        font-weight: 650;
+        border: none;
+        color: var(--muted);
+      }
+      .switch button[aria-pressed='true'] {
+        background: var(--gold);
+        color: #152330;
+      }
+      #stage {
+        position: relative;
+        display: grid;
+        place-items: center;
+        cursor: ew-resize;
+        width: 100%;
+        aspect-ratio: 16/9;
+        overflow: hidden;
+        user-select: none;
+        -webkit-user-select: none;
+        background: #0a1315;
+        box-shadow:
+          0 12px 44px #0006,
+          0 0 0 1px #eec88955;
+        border-radius: 6px;
+        --split: 45%;
+        isolation: isolate;
+      }
+      #stage img,
+      #stage input,
+      #stage .layer {
+        position: absolute;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        display: block;
+        margin: 0;
+      }
+      #stage img {
+        object-fit: contain;
+        pointer-events: none;
+      }
+      #stage .layer {
+        clip-path: inset(0 calc(100% - var(--split)) 0 0);
+      }
+      #stage input {
+        cursor: ew-resize;
+        opacity: 0;
+        z-index: 3;
+        touch-action: pan-y pinch-zoom;
+      }
+      #stage:focus-within {
+        outline: 2px solid var(--gold);
+        outline-offset: 3px;
+      }
+      .rule {
+        position: absolute;
+        top: 0;
+        left: var(--split);
+        bottom: 0;
+        display: flex;
+        align-items: center;
+        pointer-events: none;
+        filter: drop-shadow(0 1px 4px #0008);
+      }
+      .rule:before {
+        content: '';
+        position: absolute;
+        width: 2px;
+        left: -1px;
+        height: 100%;
+        background: var(--paper);
+      }
+      .rule b {
+        display: block;
+        position: relative;
+        transform: translateX(-50%);
+        padding: 9px;
+        background: #fff8e8;
+        color: #182832;
+        border-radius: 50%;
+      }
+      .tag {
+        position: absolute;
+        top: 14px;
+        display: block;
+        padding: 5px 10px;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 1.45;
+        border: 1px solid #ffffff44;
+        border-radius: 5px;
+        background: #091419c7;
+        pointer-events: none;
+      }
+      .tag.left {
+        left: 14px;
+      }
+      .tag.right {
+        right: 14px;
+      }
+      .tag[hidden],
+      .rule[hidden] {
+        display: none;
+      }
+      #loading {
+        padding: 10px 20px;
+        position: relative;
+        display: block;
+        border-radius: 6px;
+        background: #061016dd;
+        color: var(--paper);
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.25s;
+      }
+      #stage[aria-busy='true'] #loading {
+        opacity: 1;
+        transition-delay: 0.22s;
+      }
+      footer {
+        margin-top: 18px;
+        gap: 16px;
+      }
+      .nav {
+        gap: 8px;
+        min-width: 0;
+      }
+      .nav button {
+        width: 44px;
+        height: 44px;
+        flex: 0 0 44px;
+        padding: 0;
+      }
+      label {
+        font-weight: 600;
+      }
+      #count {
+        color: var(--gold);
+        font-size: 13px;
+        font-variant-numeric: tabular-nums;
+        letter-spacing: 0.1em;
+        white-space: nowrap;
+      }
+      p {
+        margin: 0;
+        color: var(--muted);
+        font-size: 14px;
+      }
+      .strip {
+        flex-wrap: nowrap;
+        gap: 7px;
+        padding: 11px 4px 6px;
+        justify-content: space-between;
+      }
+      .strip button {
+        width: 100%;
+        border: 0;
+        position: relative;
+        min-height: 0;
+        aspect-ratio: 16/9;
+        opacity: 0.56;
+        overflow: hidden;
+        display: block;
+        padding: 0;
+        outline-offset: 2px;
+        border-radius: 4px;
+      }
+      .strip img {
+        display: block;
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+      .strip button[aria-current='true'],
+      .strip button:hover,
+      .strip button:focus-visible {
+        opacity: 1;
+      }
+      .strip button[aria-current='true'] {
+        outline: 2px solid var(--gold);
+      }
+      details {
+        margin-top: 10px;
+        border-top: 1px solid var(--line);
+      }
+      summary {
+        display: list-item;
+        cursor: pointer;
+        width: fit-content;
+        font-size: 13px;
+        line-height: 44px;
+        color: var(--muted);
+      }
+      details p {
+        max-width: 78ch;
+        margin-bottom: 10px;
+        font-size: 14px;
+      }
+      code {
+        font-size: 0.94em;
+        color: #bfd6d9;
+      }
+      a {
+        color: var(--gold);
+      }
+      @media (max-width: 760px), (max-height: 575px) {
+        body {
+          align-items: start;
+        }
+        main {
+          padding: 10px 0 12px;
+          width: calc(100% - 24px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px));
+          max-width: 1000px;
+        }
+        h1 {
+          font-size: 18px;
+        }
+        header {
+          margin-bottom: 10px;
+        }
+        footer {
+          margin-top: 12px;
+          gap: 6px;
+          flex-wrap: wrap;
+        }
+        footer p {
+          font-size: 13px;
+        }
+        .strip {
+          overflow-x: auto;
+          padding: 7px 4px;
+          gap: 10px;
+          scrollbar-width: thin;
+        }
+        .strip button {
+          min-width: 80px;
+        }
+        .switch button {
+          padding: 0 11px;
+        }
+        .tag {
+          font-size: 10px;
+          padding: 3px 7px;
+          top: 9px;
+        }
+        .tag.left {
+          left: 9px;
+        }
+        .tag.right {
+          right: 9px;
+        }
+        .rule b {
+          padding: 6px;
+        }
+        .nav {
+          width: 100%;
+        }
+        .nav select {
+          flex: 1;
+        }
+      }
+      @media (max-width: 590px) {
+        header {
+          flex-direction: column;
+          margin: 10px 0 14px;
+          gap: 14px;
+        }
+        h1 {
+          font-size: clamp(18px, 6vw, 26px);
+        }
+        .switch {
+          width: 100%;
+        }
+        .switch button {
+          flex: 1;
+          min-height: 44px;
+          padding: 0 7px;
+        }
+        .nav {
+          gap: 6px;
+        }
+        .nav select {
+          padding: 0 5px;
+          font-size: 15px;
+        }
+        #count {
+          font-size: 11px;
+          letter-spacing: 0.025em;
+        }
+        main {
+          padding-top: env(safe-area-inset-top, 10px);
+          padding-bottom: max(20px, env(safe-area-inset-bottom));
+        }
+      }
+      @media (orientation: landscape) and (max-height: 575px) {
+        main {
+          width: min(
+            calc(100% - 36px - env(safe-area-inset-left, 0px) - env(safe-area-inset-right, 0px)),
+            max(402px, calc((100svh - 62px) * 16 / 9))
+          );
+        }
+        h1 {
+          font-size: 16px;
+          letter-spacing: 0.08em;
+        }
+        header {
+          flex-direction: row;
+          height: 38px;
+          margin: 0 0 9px;
+        }
+        .switch {
+          width: auto;
+        }
+        .switch button {
+          padding: 0 9px;
+          min-height: 34px;
+          font-size: 12px;
+        }
+        .nav {
+          width: auto;
+        }
+        footer p {
+          display: none;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        * {
+          transition: none !important;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main>
+      <header>
+        <h1>
+          <svg viewBox="0 0 40 40" aria-hidden="true">
+            <path d="M20 2 38 20 20 38 2 20Z" opacity=".6" />
+            <path d="M5 23h30M10 23a10 10 0 0 1 20 0M20 4v8m0 11v12M7 17l8 6m18-6-8 6m-10 0 5-10 5 10-5 6Z" /></svg
+          >Dreambound
+        </h1>
+        <div class="switch" role="group" aria-label="View mode">
+          <button type="button" data-pct="100">Original</button>
+          <button type="button" data-pct="50" aria-pressed="true">Compare</button>
+          <button type="button" data-pct="0">Remaster</button>
+        </div>
+      </header>
+      <div id="stage" aria-busy="true">
+        <img id="newFrame" alt="" />
+        <div class="layer"><img id="oldFrame" alt="" /></div>
+        <span class="tag left">Original</span>
+        <span class="tag right">Remaster</span>
+        <div class="rule">
+          <b
+            ><svg width="21" height="21" viewBox="0 0 24 24" aria-hidden="true">
+              <path stroke-width="2.1" d="M8 7 3 12l5 5m8-10 5 5-5 5" /></svg
+          ></b>
+        </div>
+        <span id="loading" role="status">Loading both views…</span>
+        <input id="wipe" type="range" aria-label="Original image coverage" min="0" max="100" step="1" value="45" />
+      </div>
+      <footer>
+        <div class="nav">
+          <span id="count" aria-live="polite"></span>
+          <button aria-label="Previous location" id="prev" title="Previous location">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m14 5-7 7 7 7M7 12h14" /></svg>
+          </button>
+          <select id="location" aria-label="Location"></select>
+          <button aria-label="Next location" id="next" title="Next location">
+            <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7m7-7H3" /></svg>
+          </button>
+        </div>
+        <p>Drag across the picture to compare.</p>
+      </footer>
+      <nav class="strip" aria-label="Locations"></nav>
+      <details>
+        <summary>About these captures</summary>
+        <p>
+          Both editions of Kyle Sebestyen’s Dreambound were rendered in Chromium. Each pair uses the same camera, field
+          of view, resolution and time of day. The images come straight from the game canvas. The engine handles all
+          lighting, foliage and effects.
+        </p>
+        <p id="technical"></p>
+        <p>
+          With the slider focused, use the left and right arrows to move the divider. Home and End show one edition at a
+          time. Page Up and Page Down change locations.
+        </p>
+        <p>
+          The CSV lists draw calls and triangles for each camera, including shadows and postprocessing. Frame time also
+          depends on shading and hardware.
+        </p>
+        <p>
+          <a href="cameras.json">Camera data</a> · <a href="workload.csv">Draw calls and triangles</a> ·
+          <a href="Credits.md">Credits</a>
+        </p>
+      </details>
+    </main>
+    <script>
+      const views = /* CAPTURES */ [];
+      const $ = (id) => document.getElementById(id);
+      const stage = $('stage'),
+        wipe = $('wipe'),
+        menu = $('location');
+      const choices = [...document.querySelectorAll('[data-pct]')];
+      const strip = document.querySelector('.strip');
+      let active = 0,
+        change = 0;
+      const digits = (n) => String(n).padStart(2, '0');
+      const thumbs = views.map((v, i) => {
+        menu.add(new Option(v.name, v.id));
+        const button = document.createElement('button');
+        button.setAttribute('aria-label', v.name);
+        button.title = v.name;
+        const img = new Image();
+        img.alt = '';
+        img.loading = 'lazy';
+        img.src = v.remaster;
+        button.append(img);
+        button.onclick = () => show(i);
+        strip.append(button);
+        return button;
+      });
+      function split(value) {
+        wipe.value = value;
+        const pct = Number(wipe.value);
+        stage.style.setProperty('--split', pct + '%');
+        wipe.setAttribute('aria-valuetext', pct + '% original, ' + (100 - pct) + '% remaster');
+        const limit = Math.min(45, Math.ceil(11500 / stage.clientWidth));
+        document.querySelector('.left').hidden = pct < limit;
+        document.querySelector('.right').hidden = 100 - pct < limit;
+        document.querySelector('.rule').hidden = pct === 0 || pct === 100;
+        choices.forEach((el) =>
+          el.setAttribute('aria-pressed', String(Number(el.dataset.pct) === (pct === 0 || pct === 100 ? pct : 50)))
+        );
+      }
+      async function show(index) {
+        const token = ++change;
+        active = (index + views.length) % views.length;
+        const shot = views[active];
+        stage.setAttribute('aria-busy', 'true');
+        $('loading').textContent = 'Loading both views…';
+        $('count').textContent = digits(active + 1) + ' / ' + digits(views.length);
+        menu.value = shot.id;
+        thumbs.forEach((el, i) => el.setAttribute('aria-current', String(i === active)));
+        const el = thumbs[active];
+        const x = el.getBoundingClientRect().left - strip.getBoundingClientRect().left;
+        if (x < 1 || x + el.offsetWidth > strip.clientWidth - 1)
+          strip.scrollLeft += x + (el.offsetWidth - strip.clientWidth) / 2;
+        try {
+          const next = await Promise.all(
+            [shot.original, shot.remaster].map(async (path) => {
+              const img = new Image();
+              img.src = path;
+              await img.decode();
+              return img;
+            })
+          );
+          if (change !== token) return;
+          for (const [i, id] of ['oldFrame', 'newFrame'].entries()) {
+            next[i].alt = shot.name + (i ? ', remaster' : ', original');
+            next[i].id = id;
+            $(id).replaceWith(next[i]);
+          }
+          $('technical').textContent =
+            shot.width +
+            ' × ' +
+            shot.height +
+            ' pixels. The desktop defaults are ' +
+            (shot.aa[0] === 'off' ? 'no anti-aliasing' : shot.aa[0].toUpperCase()) +
+            ' in the original build (63a1a59) and ' +
+            shot.aa[1].toUpperCase() +
+            ' in the remaster.';
+          stage.setAttribute('aria-busy', 'false');
+        } catch {
+          if (change === token) $('loading').textContent = 'Extract the whole folder before opening the gallery.';
+        }
+      }
+      $('prev').onclick = () => show(active - 1);
+      $('next').onclick = () => show(active + 1);
+      menu.onchange = () => show(menu.selectedIndex);
+      document.addEventListener('keydown', (e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.target === menu) return;
+        if (e.key === 'PageUp' || e.key === 'PageDown') {
+          e.preventDefault();
+          show(active + (e.key === 'PageUp' ? -1 : 1));
+        }
+      });
+      wipe.oninput = () => split(wipe.value);
+      choices.forEach((el) => (el.onclick = () => split(el.dataset.pct)));
+      window.addEventListener('resize', () => split(wipe.value));
+      split(wipe.value);
+      show(0);
+    </script>
+  </body>
+</html>

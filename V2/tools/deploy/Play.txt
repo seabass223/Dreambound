@@ -1,0 +1,55 @@
+DREAMBOUND
+Kyle Sebestyen
+
+Keep the Dreambound folder intact. The game needs a web server for its modules,
+workers, saves and offline installation.
+
+To play on this computer, extract this archive. Open a terminal in the folder
+containing this file. With Python 3 installed, start the local server.
+
+    python3 -m http.server 8000 --bind 127.0.0.1 --directory Dreambound
+
+On Windows, the command may start with py -3 instead of python3.
+Open http://127.0.0.1:8000/ in a current browser with hardware acceleration
+and WebGL 2. Choose Begin dream. Use Ctrl+C in that terminal to stop serving.
+Use the same address and browser each time to keep your progress.
+
+For phones or tablets, host the entire Dreambound folder on HTTPS. Use the
+Full Screen control on the title screen. On iPhone add the game to the Home
+Screen from Safari. Before travel open the installed icon while online, wait
+for Offline ready, close the app and try a cold launch in airplane mode.
+The OS may clear cached data. First installation needs about 115 MB plus
+browser overhead and temporary free space.
+
+Saving is manual. Open the menu with M, Pause or the controller Menu button.
+Choose Game → Save. On the next visit choose Continue. A different site,
+browser or Home Screen installation can have a different save.
+
+Use the mouse to look, WASD to walk and Shift to run. Click or press E to use
+objects. Hold Use and drag to turn a wheel. Walk forward onto a ladder and
+look down to descend. On touch, drag the left stick to move, drag the view
+to look and press the diamond to interact. A standard controller also works.
+Select Controls on the title screen for more help. Headphones are recommended.
+If the game struggles, open Graphics and enable Prioritize frame rate.
+
+See Credits.md for artwork and sound credits. Third-party software notices
+are in Dreambound/NOTICE.txt.
+
+DEVICE CHECK
+
+This optional test follows six moving views with the live renderer. It
+measures frame intervals, graphics load and resolution changes. It runs
+without sound or player collision and leaves your progress untouched.
+
+Keep Device and Dreambound next to each other. From the folder containing
+this file, serve both on another port.
+
+    python3 -m http.server 8241 --bind 127.0.0.1
+
+Visit http://127.0.0.1:8241/Device/ and choose Run test. On another device,
+serve the same two folders together over HTTPS and open Device/ there.
+The first run can download the game. Keep the tab visible for the whole test.
+Afterwards choose Save readings for the per-frame data. Nothing is uploaded.
+If the report identifies software rendering, enable hardware acceleration
+in the browser and restart it before judging the device's graphics speed.
+Use your original game address to resume your save.

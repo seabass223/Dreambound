@@ -1,0 +1,263 @@
+@font-face {
+  font-family: Cinzel;
+  src: url(../Dreambound/fonts/title.woff2) format('woff2');
+  font-display: swap;
+}
+@font-face {
+  font-family: Manrope;
+  src: url(../Dreambound/fonts/interface.woff2) format('woff2');
+  font-weight: 200 800;
+  font-display: swap;
+}
+:root {
+  color-scheme: dark;
+  --paper: #fff4dc;
+  --gold: #f2d29b;
+  --left: max(19px, env(safe-area-inset-left));
+  --right: max(19px, env(safe-area-inset-right));
+  --top: max(19px, env(safe-area-inset-top));
+  --bottom: max(19px, env(safe-area-inset-bottom));
+}
+* {
+  box-sizing: border-box;
+}
+[hidden] {
+  display: none !important;
+}
+html {
+  background: #091921;
+  color: var(--paper);
+  font:
+    500 16px/1.65 Manrope,
+    system-ui,
+    sans-serif;
+}
+body {
+  margin: 0;
+  display: grid;
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  background:
+    linear-gradient(90deg, #031218fa, #031218da 43%, #04182133),
+    url(../Dreambound/threshold.webp) 62% center/cover;
+}
+body.live {
+  overflow: hidden;
+  touch-action: none;
+  overscroll-behavior: none;
+}
+#menu {
+  position: relative;
+  align-self: center;
+  padding: max(var(--top), 6vh) var(--right) max(var(--bottom), 6vh) max(var(--left), 8vw);
+  width: min(100%, calc(640px + 8vw + var(--right)));
+}
+.eyebrow {
+  letter-spacing: 0.24em;
+  color: var(--gold);
+  font:
+    1rem Cinzel,
+    Georgia,
+    serif;
+}
+.eyebrow span {
+  font-size: 1.35em;
+  margin-right: 6px;
+}
+h1 {
+  font:
+    400 clamp(1.9rem, 6.8vw, 3.85rem) / 1.13 Cinzel,
+    Georgia,
+    serif;
+  margin: 0.42em 0;
+}
+p {
+  margin: 0.8em 0;
+  text-wrap: pretty;
+}
+#intro {
+  max-width: 490px;
+}
+.note {
+  font-size: 0.87rem;
+  color: #d4e1df;
+}
+#warning,
+#software,
+#few {
+  color: var(--gold);
+}
+.actions {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  flex-wrap: wrap;
+  margin-top: 26px;
+}
+button,
+a {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--paper);
+  font:
+    700 14px Manrope,
+    system-ui,
+    sans-serif;
+  text-decoration: none;
+  cursor: pointer;
+  min-height: 46px;
+  padding: 10px 20px;
+  touch-action: manipulation;
+  gap: 7px;
+  border: 1px solid #f6dcac77;
+  border-radius: 3px;
+  background: #071720bb;
+}
+button.gold {
+  color: #132124;
+  background: var(--gold);
+  border-color: var(--gold);
+  padding-inline: 28px;
+}
+button:disabled {
+  opacity: 0.7;
+  cursor: progress;
+}
+#play {
+  border-color: transparent;
+  color: var(--gold);
+  padding-inline: 4px;
+  background: none;
+}
+button:focus-visible,
+a:focus-visible {
+  outline: 2px solid #ffeaba;
+  outline-offset: 4px;
+}
+@media (hover: hover) {
+  button:hover,
+  a:hover {
+    filter: brightness(1.14);
+  }
+}
+table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.91rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  margin: 20px 0;
+}
+th,
+td {
+  padding: 8px 0;
+  border-bottom: 1px solid #eddbac30;
+}
+th {
+  color: var(--gold);
+  font-weight: 600;
+}
+th:first-child,
+td:first-child {
+  text-align: left;
+}
+tbody th {
+  color: var(--paper);
+}
+#track,
+#scene,
+iframe {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: none;
+}
+#track {
+  background: #091921;
+}
+#scene,
+iframe {
+  pointer-events: none;
+}
+#hud {
+  position: fixed;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  inset: 0 0 auto;
+  padding: var(--top) var(--right) 48px var(--left);
+  background: linear-gradient(#020f17d9, transparent);
+  font-size: 0.94rem;
+  text-shadow: 0 1px 6px #041117;
+}
+#metric {
+  display: block;
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+#bar {
+  position: fixed;
+  bottom: 0;
+  width: 100%;
+  height: 4px;
+  background: #051017aa;
+}
+#bar i {
+  display: block;
+  height: 100%;
+  background: var(--gold);
+  transform-origin: left;
+  transform: scaleX(0);
+}
+@media (max-width: 920px) {
+  body::before {
+    background-image: linear-gradient(#06171fe6, #04141cee), url(../Dreambound/threshold.webp);
+  }
+}
+@media (max-width: 540px) {
+  table {
+    font-size: clamp(10px, 3.2vw, 14px);
+  }
+  th,
+  td {
+    padding-block: 6px;
+  }
+  .actions {
+    gap: 10px;
+    margin-top: 16px;
+  }
+  button,
+  a,
+  button.gold {
+    padding-inline: 14px;
+    font-size: 13px;
+  }
+  .note {
+    font-size: 0.82rem;
+  }
+}
+@media (max-height: 430px) {
+  #menu {
+    padding-block: var(--top) var(--bottom);
+  }
+  h1 {
+    font-size: 2rem;
+  }
+  #intro {
+    max-width: 620px;
+  }
+  p {
+    font-size: 0.89rem;
+  }
+  .actions {
+    margin-top: 12px;
+  }
+}

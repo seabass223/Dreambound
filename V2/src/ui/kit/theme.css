@@ -1,0 +1,61 @@
+/* Dreambound UI theme: shadcn/ui design tokens in tweakcn's format (https://tweakcn.com). To retheme, make a theme
+   in tweakcn and paste its :root / .dark blocks over these. The game's UI always runs in .dark (kit/index.js puts the
+   class on <html>); :root is kept as the matching light variant so a pasted theme drops in unchanged.
+   The dark variant follows the ink, paper and brass colours on the title screen. */
+:root {
+  --background: oklch(0.97 0.008 85);
+  --foreground: oklch(0.22 0.012 70);
+  --card: oklch(0.99 0.005 85);
+  --card-foreground: oklch(0.22 0.012 70);
+  --popover: oklch(0.99 0.005 85);
+  --popover-foreground: oklch(0.22 0.012 70);
+  --primary: oklch(0.62 0.11 75);
+  --primary-foreground: oklch(0.99 0.005 85);
+  --secondary: oklch(0.92 0.012 80);
+  --secondary-foreground: oklch(0.28 0.015 70);
+  --muted: oklch(0.93 0.01 80);
+  --muted-foreground: oklch(0.5 0.02 75);
+  --accent: oklch(0.9 0.03 80);
+  --accent-foreground: oklch(0.28 0.015 70);
+  --destructive: oklch(0.55 0.19 28);
+  --destructive-foreground: oklch(0.98 0.005 85);
+  --border: oklch(0.86 0.012 80);
+  --input: oklch(0.86 0.012 80);
+  --ring: oklch(0.62 0.11 75);
+  --radius: 0.5rem;
+  --font-sans: ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --font-serif: Georgia, 'Times New Roman', serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --shadow-sm: 0 1px 2px 0 oklch(0 0 0 / 0.12);
+  --shadow-lg: 0 20px 60px -10px oklch(0 0 0 / 0.35);
+  --tracking-normal: 0.01em;
+}
+
+.dark {
+  --background: #05141f;
+  --foreground: #fff1d7;
+  --card: #0b202e;
+  --card-foreground: #faeed8;
+  --popover: #0b2130;
+  --popover-foreground: #fff1d7;
+  --primary: #f7d8a4;
+  --primary-foreground: #0b1920;
+  --secondary: #203b49;
+  --secondary-foreground: #f5eddf;
+  --muted: #203644;
+  --muted-foreground: #b1c2c8;
+  --accent: #1c3948;
+  --accent-foreground: #ffedcc;
+  --destructive: #b6422d;
+  --destructive-foreground: #fff6ed;
+  --border: #f9dbab36;
+  --input: #a5c6d05c;
+  --ring: #ffd48db5;
+  --radius: 5px;
+  --font-sans: Manrope, ui-sans-serif, system-ui, sans-serif;
+  --font-serif: Cinzel, Georgia, serif;
+  --font-mono: ui-monospace, 'Cascadia Mono', Consolas, monospace;
+  --shadow-sm: 0 1px 2px #01060842;
+  --shadow-lg: 0 24px 80px -8px #020a10a8;
+  --tracking-normal: 0.012em;
+}
