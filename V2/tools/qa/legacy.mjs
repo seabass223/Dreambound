@@ -4,12 +4,14 @@
 import assert from 'node:assert/strict';
 import { beginGame, openBrowser, phone, waitForGame } from './browser.mjs';
 import { journey } from './journey.js';
+import { storageKey } from '../../src/core/storage.js';
 const original = new URL('?dev', process.env.ORIGINAL_URL || 'http://127.0.0.1:4180/');
 const remaster = new URL('?dev', process.env.GAME_URL || 'http://127.0.0.1:4173/');
 for (const url of [original, remaster])
   assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(url.hostname), 'Use two local builds');
 assert.notEqual(original.origin, remaster.origin);
 const key = 'dreambound.save.v1';
+const targetKey = storageKey(key, remaster.pathname);
 const browser = await openBrowser();
 const errors = [];
 async function open(url, options) {
@@ -41,10 +43,10 @@ try {
   console.log('PASS saved from the original desktop edition', value.length, 'characters');
   const next = await open(remaster, {
     ...phone,
-    storageState: { cookies: [], origins: [{ origin: remaster.origin, localStorage: [{ name: key, value }] }] },
+    storageState: { cookies: [], origins: [{ origin: remaster.origin, localStorage: [{ name: targetKey, value }] }] },
   });
   assert.equal(await next.locator('.begin').textContent(), 'Continue');
-  assert.equal(await next.evaluate((k) => localStorage.getItem(k), key), value);
+  assert.equal(await next.evaluate((k) => localStorage.getItem(k), targetKey), value);
   const restored = await next.evaluate(() => saves.snapshot());
   for (const prop of [
     'terminal',

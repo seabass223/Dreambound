@@ -13,6 +13,7 @@
 // EARLIER_V2=1 with EXPECTED_RELEASE compares an older online V2 build
 // which used arrow keys and Q on the touch workbook.
 import { beginGame, waitForGame, openBrowser, phone } from './browser.mjs';
+import { storageKey } from '../../src/core/storage.js';
 import { profileMemory } from './resources.js';
 import { timeSteps } from './stepTiming.js';
 import { paceWalk, savePacing } from './paceWalk.mjs';
@@ -239,14 +240,15 @@ try {
     console.log('PASS Watched the full credits to the closing line');
   }
   if (resume) {
-    const stored = await page.evaluate(() => localStorage.getItem('dreambound.save.v1'));
+    const key = storageKey('dreambound.save.v1', new URL(page.url()).pathname);
+    const stored = await page.evaluate((k) => localStorage.getItem(k), key);
     assert.ok(stored);
     await page.close();
     page = await open();
     await waitForGame(page);
     await verifyBuild();
     assert.equal(await page.locator('.begin').textContent(), 'Continue');
-    assert.equal(await page.evaluate(() => localStorage.getItem('dreambound.save.v1')), stored);
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), stored);
     await beginGame(page, mobile, true);
     checks.push(...(await page.evaluate(journey, 'resume')));
   }

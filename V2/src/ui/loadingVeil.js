@@ -1,9 +1,10 @@
 import { launchUI } from './launch.js';
+import { storageKey } from '../core/storage.js';
 // Measure the work done at each stage and use the last complete trip
 // through the loader to smooth the next. During a synchronous section a
 // compositor transition advances the fill as the work is being done.
 
-const KEY = 'dreambound.loadProfile.v2';
+const KEY = storageKey('dreambound.loadProfile.v2');
 const N = 40;   // the stored curve: time fraction at progress 0, 1/N, ..., 1
 
 // Stages by progress (main.js: models to 0.1, the build to 0.55, then render/preload.js's phases in its shares).

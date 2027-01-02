@@ -1,7 +1,6 @@
 {
-  "name":"Dreambound",
-  "short_name":"Dreambound",
-  "id":"./",
+  "name":"Dreambound V2",
+  "short_name":"Dreambound V2",
   "start_url":"./",
   "scope":"./",
   "display":"standalone",

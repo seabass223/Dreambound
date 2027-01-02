@@ -5,9 +5,11 @@ import { createServer } from 'node:http';
 import { extname, resolve } from 'node:path';
 import { preparePacked, readPacked } from '../deploy/packed.mjs';
 
-export async function localSite(directory) {
+export async function localSite(directory, prefix) {
   const { files } = preparePacked(await readPacked(resolve(directory)));
   const paths = new Map(files.map((f) => [f.rel, f]));
+  const hosted = paths.get('index.html').body.includes('<base href="/v2/">');
+  prefix ??= hosted ? '/v2/' : '/Dreambound/';
   const mime = {
     '.js': 'text/javascript',
     '.html': 'text/html',
@@ -21,11 +23,12 @@ export async function localSite(directory) {
     '.jpg': 'image/jpeg',
     '.ico': 'image/x-icon',
   };
-  const prefix = '/Dreambound/';
   const counts = new Map();
   let bytes = 0;
   const server = createServer((req, res) => {
-    const url = req.url.split('?')[0];
+    let url = req.url.split('?')[0];
+    // Azure serves the directory index at both spellings.
+    if (hosted && url === '/v2') url = '/v2/';
     const key = url.slice(prefix.length) || 'index.html';
     const file = paths.get(key);
     if (req.method !== 'GET' || !url.startsWith(prefix) || !file) {
@@ -50,6 +53,7 @@ export async function localSite(directory) {
     server.listen(0, '127.0.0.1', ok);
   });
   return {
+    hosted,
     origin: 'http://127.0.0.1:' + server.address().port + prefix,
     async stop() {
       if (!server.listening) return;

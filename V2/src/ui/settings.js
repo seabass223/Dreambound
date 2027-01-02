@@ -1,4 +1,5 @@
 import { DAY_SECONDS, NIGHT_SECONDS } from '../config.js';
+import { storageKey } from '../core/storage.js';
 import { atmo } from '../render/atmosphere.js';
 import { h, button, card, section, hint, spacer, field, slider, toggle, toggleGroup, buttonGroup, navStack, input as textInput, colorPicker, closeColorPickers, confirmDialog, isDialogOpen } from './kit/index.js';
 import { checkSas } from '../net/azure.js';
@@ -7,7 +8,7 @@ import { gradeTimeline, CSS as TIMELINE_CSS } from './gradeTimeline.js';
 // The build number (yyyy-mm-dd.x, vite.config.js), beside the menu's title: blank in a dev run.
 const BUILD_NUMBER = typeof __DREAMBOUND_BUILD_NUMBER__ !== 'undefined' ? __DREAMBOUND_BUILD_NUMBER__ : '';   // eslint-disable-line no-undef
 
-const KEY = 'dreambound.settings.v1';
+const KEY = storageKey('dreambound.settings.v1');
 const DEFAULTS = {
   walk: 1,
   sensitivity: 1,
@@ -98,7 +99,7 @@ export function phaseToClock(p) {
 // so Reset settings leaves them and a report's settings snapshot never holds the SAS URLs. localStorage is private to
 // this origin (scheme, host and port), but any script running on it can read it: use SAS URLs that can only add
 // (see net/azure.js).
-const DEBUG_KEY = 'dreambound.debug.v1';
+const DEBUG_KEY = storageKey('dreambound.debug.v1');
 const DEBUG_DEFAULTS = { reporter: '', blobSas: '', queueSas: '' };
 function loadDebug() {
   try { return { ...DEBUG_DEFAULTS, ...JSON.parse(localStorage.getItem(DEBUG_KEY) || '{}') }; } catch { return { ...DEBUG_DEFAULTS }; }
@@ -148,7 +149,7 @@ const CSS = `
 ` + TIMELINE_CSS;
 
 // The Travel section (Menu > Game) is there only with localStorage "travel" set to 1.
-const TRAVEL_UI = (() => { try { return localStorage.getItem('travel') === '1'; } catch { return false; } })();
+const TRAVEL_UI = (() => { try { return localStorage.getItem(storageKey('travel')) === '1'; } catch { return false; } })();
 
 const x2 = (v) => v.toFixed(2);
 const times = (v) => v.toFixed(2) + '×';

@@ -2,6 +2,7 @@
 //
 //   npm run deploy                         build, compress (tools/deploy/deploy.config.json), upload what changed
 //   npm run deploy -- --release           build the portable edition with offline play and optional updates
+//   npm run release -- --v2-site          build specifically for the shared Dreambound site at /v2/
 //   npm run deploy -- --release --stage --no-build    stage the exact, previously tested dist-release/ locally
 //   npm run deploy -- --preset=lossless    a whole compression setting at once: raw | lossless | small (compress.mjs)
 //   npm run deploy -- --encode=br --meshopt=quantize --textures=webp --webp-quality=85
@@ -90,6 +91,11 @@ if (!STAGE_ONLY) {
   if (PRUNE && perms && !perms.includes('d')) fail(`--prune needs Delete in the SAS (sp=${perms}): add d, or deploy without --prune`);
 }
 
+// This account already hosts the original game. Keep all V2 operations,
+// including listing and optional pruning, inside its own directory.
+const sharedSite = SAS?.hostname === 'dreambound.blob.core.windows.net' && container === '$web';
+if (sharedSite && prefix !== 'v2') fail('Set DEPLOY_PREFIX=v2 to protect the original Dreambound site.');
+
 // Where the site will be served from: the static website ($web) serves the container at the root, the blob endpoint
 // serves it under /<container>/. A local stage is served from the root (vite preview).
 const base = STAGE_ONLY ? '/' : (container === '$web' ? '/' : `/${container}/`) + (prefix ? prefix + '/' : '');
@@ -105,11 +111,16 @@ if (BUILD) {
   console.log(`deploy: building (base ${base})`);
   const vite = path.join(ROOT, 'node_modules', 'vite', 'bin', 'vite.js');
   if (!fs.existsSync(vite)) fail('vite is not installed: run npm install first');
-  const cmd = PACKED ? ['tools/release/build.mjs'] : [vite, 'build', '--base', base];
+  const cmd = PACKED ? ['tools/release/build.mjs', ...(sharedSite ? ['--v2-site'] : [])] : [vite, 'build', '--base', base];
   const r = spawnSync(process.execPath, cmd, { cwd: ROOT, stdio: 'inherit' });
   if (r.status !== 0) fail('the build failed, nothing uploaded');
 }
 if (!fs.existsSync(path.join(DIST, 'index.html'))) fail(path.basename(DIST) + '/index.html is missing: build first (or drop --no-build)');
+if (PACKED) {
+  const siteBuild = fs.readFileSync(path.join(DIST, 'index.html'), 'utf8').includes('<base href="/v2/">');
+  if (sharedSite && !siteBuild) fail('Build for /v2/ with npm run release -- --v2-site before deployment.');
+  if (siteBuild && !STAGE_ONLY && base !== '/v2/') fail('This build requires the /v2/ directory.');
+}
 
 // ---- what's local, through the compression stage ----
 const paths = [];

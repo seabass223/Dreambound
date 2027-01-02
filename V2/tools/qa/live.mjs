@@ -7,6 +7,7 @@ import { openBrowser, waitForGame, beginGame, phone } from './browser.mjs';
 import { readings } from './device/readings.js';
 import { summarizeLive } from './liveSummary.mjs';
 import { profileMemory } from './resources.js';
+import { storageKey } from '../../src/core/storage.js';
 
 const out = process.env.OUT || 'tools/qa/out/live';
 await mkdir(out, { recursive: true });
@@ -26,8 +27,9 @@ try {
       errors.push(e.text().slice(0, 300));
     if (e.text().startsWith('[preload]')) console.log(e.text());
   });
-  await page.addInitScript(() => localStorage.setItem('dreambound.settings.v1', JSON.stringify({ profiler: true })));
   const url = new URL('?dev&nosave&skip&t=.478&speed=0', process.env.GAME_URL || 'http://127.0.0.1:4173/');
+  await page.addInitScript((key) => localStorage.setItem(key, JSON.stringify({ profiler: true })),
+    storageKey('dreambound.settings.v1', url.pathname));
   await page.goto(url.href, { waitUntil: 'domcontentloaded' });
   await waitForGame(page);
   await beginGame(page, mobile, false, process.env.NO_WEB_AUDIO === '1');

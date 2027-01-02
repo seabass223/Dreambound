@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { createServer } from 'node:http';
 import { extname, join } from 'node:path';
 import { openBrowser, phone, waitForGame } from './browser.mjs';
+import { storageKey } from '../../src/core/storage.js';
 
 async function edition(root) {
   const plan = JSON.parse(await readFile(join(root, 'release.json')));
@@ -31,7 +32,7 @@ const types = {
   '.flac': 'audio/flac',
   '.woff2': 'font/woff2',
 };
-const prefix = '/dream/';
+const prefix = (await readFile(join(after.root, 'index.html'), 'utf8')).includes('<base href="/v2/">') ? '/v2/' : '/dream/';
 let current = before;
 const transfers = [];
 const server = createServer(async (req, res) => {
@@ -74,7 +75,7 @@ try {
   await waitForGame(page, true);
   await waitForGame(page);
   assert.equal(await selected(), before.plan.version);
-  const key = 'dreambound.save.v1';
+  const key = storageKey('dreambound.save.v1', prefix);
   const saved = await page.evaluate((key) => saves.save() && localStorage.getItem(key), key);
   assert.ok(JSON.parse(saved).player);
   console.log('PASS original installed release', before.plan.version, 'with a save created by the game');

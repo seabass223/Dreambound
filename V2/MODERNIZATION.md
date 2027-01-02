@@ -77,11 +77,22 @@ To update only the inline installer in a tested release, edit `tools/release/lau
 
 ### Azure deployment
 
-The original `npm run deploy` still builds and uploads the conventional edition. For the offline edition, use the same storage configuration and add `--release`. The packed launcher uses relative URLs and supports a subdirectory. Use a stable HTTPS address ending in a slash. Changing the origin gives players a different local save store.
+[Dreambound V2](https://dreambound.z13.web.core.windows.net/v2/) shares the original game's host. The V2 uploader requires `DEPLOY_PREFIX=v2` for this site's `$web` container. Keep the deployment credential in the environment or in the ignored `V2/tools/deploy/.env`. Run these commands from `V2/` with a Playwright browser available for the isolation test.
 
-After `npm run release` and `npm run verify:release`, run `npm run deploy -- --release --no-build --stage` to check the local copy. This requires no key. It preserves every file in the release byte for byte, including the inventory itself. The uploader verifies sizes, hashes, launcher version, worker references and the complete file list. It serves the packs without an HTTP content encoding and uses the actual media type for WebP atlases.
+```sh
+npm run release -- --v2-site
+npm run verify:release
+node tools/qa/sideBySide.mjs
+npm run deploy -- --release --no-build --dry-run
+```
 
-For a configured account, `npm run deploy -- --release --no-build --dry-run` reads the existing listing and reports changes. Omitting `--dry-run` from that command writes to storage. The uploader sends assets first, then the launcher, then the update inventory. Keep `--no-build` to use the exact tested version. Compression flags apply only to conventional builds. Staging and upload ordering were checked locally with an in-memory storage fixture. No Azure site was changed.
+Check that the preview targets `$web/v2/` before running `npm run deploy -- --release --no-build`. The uploader sends assets first, then the launcher, then the update inventory. Leave pruning off. A root-level deployment with `--prune` from the original project can remove the entire V2 folder.
+
+Azure returns the directory index at both `/v2` and `/v2/`. The site build sets the base before preloading and redirects the short URL to `/v2/`, keeping the query and fragment. The worker's scope, manifest start URL and cache names use this directory. Local storage is shared across a host, so the game prefixes its keys with `v2:` in this directory. Other installation paths keep their existing keys. The save format is unchanged.
+
+For other hosts or a local preview at the root, build with `npm run release` and run `npm run verify:release`. The portable launcher uses relative URLs. For either build, `npm run deploy -- --release --no-build --stage` stages a byte-for-byte copy in `dist-deploy/` without a key. The uploader verifies sizes, hashes, launcher version, worker references and the complete file list. It serves the packs without an HTTP content encoding and uses the actual media type for WebP atlases.
+
+On 2 January 2027 the public release `1798909019552` matched all 191 files by size and stored checksum. The original homepage retained its SHA-256 hash and all 131 objects outside `v2/` retained their ETags. The launcher update from the first hosted build reused 189 files and preserved a V2 save across an offline restart.
 
 ## What was measured
 

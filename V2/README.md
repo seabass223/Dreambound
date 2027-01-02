@@ -1,5 +1,9 @@
 # Dreambound V2
 
+[Play Dreambound V2](https://dreambound.z13.web.core.windows.net/v2/) · [Play the original](https://dreambound.z13.web.core.windows.net/)
+
+The two games keep separate saves and settings. V2 starts fresh. Use **Game → Save** to keep your progress. The first visit downloads about 116 MB. Wait for **Offline ready** before disconnecting.
+
 Five islands stand above a sea of clouds. You wake in a cabin under glass. Beyond it, a network of lifts connects a power station, an observatory and places you have good reason to visit twice.
 
 ![Late light through the trees outside the glass dome, captured in Dreambound](docs/dome-trail.png)
@@ -70,7 +74,7 @@ Open [localhost on port 4173](http://localhost:4173/). For hosting, serve the co
 
 To package your tested build, run `node tools/deploy/download.mjs ../Dreambound-play.zip`. Choose a fresh output name. The archive includes the game, device test, instructions and credits. The script checks every archived file against its input.
 
-If you use the project's Azure uploader, stage the tested build locally with `npm run deploy -- --release --no-build --stage`. This checks the inventory and copies the packed files to `dist-deploy/` without contacting storage. See [Azure deployment](MODERNIZATION.md#azure-deployment) for publishing the same files.
+For the shared Dreambound site, follow [Azure deployment](MODERNIZATION.md#azure-deployment). Its launcher handles both `/v2` and `/v2/`. The portable build above can be served from any directory.
 
 `npm run build` also produces an ordinary Vite build in `dist/`. Use a separate origin for that build to avoid a previously installed service worker. The [original published game](https://dreambound.z13.web.core.windows.net/) is the earlier desktop edition.
 

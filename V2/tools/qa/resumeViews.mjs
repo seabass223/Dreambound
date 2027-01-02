@@ -4,10 +4,12 @@ import assert from 'node:assert/strict';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { openBrowser, waitForGame, beginGame, phone } from './browser.mjs';
 import { readings } from './device/readings.js';
+import { storageKey } from '../../src/core/storage.js';
 
 const mobile = process.env.MOBILE === '1';
 const out = process.env.OUT || 'tools/qa/out/resume-views';
 const url = new URL('?dev&speed=0', process.env.GAME_URL || 'http://127.0.0.1:4173/');
+const key = storageKey('dreambound.save.v1', url.pathname);
 const locations = {
   river: [-290.85, 6.92, 169.35, -306, 6.24, 173],
   forest: [23, 0.6, 23, 0, 2, 0],
@@ -32,7 +34,7 @@ for (const [name, pose] of Object.entries(locations)) {
     const save = JSON.stringify({
       v: 1, time: Date.now(), player: { x, y, z, yaw, pitch, zone: 'surface' }, clock: { phase: 0.478 },
     });
-    await page.addInitScript((s) => localStorage.setItem('dreambound.save.v1', s), save);
+    await page.addInitScript(({ key, save }) => localStorage.setItem(key, save), { key, save });
     await page.goto(url.href, { waitUntil: 'domcontentloaded' });
     await waitForGame(page);
     assert.equal(await page.locator('.begin').textContent(), 'Continue');
@@ -80,7 +82,7 @@ for (const [name, pose] of Object.entries(locations)) {
     assert.equal(data.error, 0);
     assert.deepEqual(errors, []);
     assert(Math.hypot(data.feet[0] - x, data.feet[2] - z) > 1, name + ' forward movement');
-    assert.equal(await page.evaluate(() => localStorage.getItem('dreambound.save.v1')), save);
+    assert.equal(await page.evaluate((k) => localStorage.getItem(k), key), save);
     console.log('PASS', name, 'ready', data.ready.readyAt, 'ms, worst visible', visible.slowestMs,
       'ms, in control', free.slowestMs, 'ms, p95', free.p95Ms, 'ms');
   } finally {

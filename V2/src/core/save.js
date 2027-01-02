@@ -8,9 +8,10 @@
 
 import { openStairs } from '../sequences/stairsReveal.js';
 import { startDescent } from '../sequences/descent.js';
+import { storageKey } from './storage.js';
 
-export const SAVE_KEY = 'dreambound.save.v1';
-const OLD_PENDING_KEY = 'dreambound.save.pending.v1';   // where earlier builds kept unsaved progress at unload
+export const SAVE_KEY = storageKey('dreambound.save.v1');
+const OLD_PENDING_KEY = storageKey('dreambound.save.pending.v1');   // where earlier builds kept unsaved progress at unload
 const VERSION = 1;
 
 const R = (v, d = 4) => (Number.isFinite(v) ? Math.round(v * 10 ** d) / 10 ** d : 0);

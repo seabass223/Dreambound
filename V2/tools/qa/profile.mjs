@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import { openBrowser, waitForGame, phone } from './browser.mjs';
+import { storageKey } from '../../src/core/storage.js';
 const browser = await openBrowser();
-const key = 'dreambound.settings.v1';
+const url = new URL('?dev&skip&nosave&t=.478&speed=0', process.env.GAME_URL || 'http://localhost:5173/');
+const key = storageKey('dreambound.settings.v1', url.pathname);
 const mobile = process.env.MOBILE === '1';
 const size = { width: 736, height: 414 };
 const page = await browser.newPage({ ...(mobile ? phone : {}), viewport: size, deviceScaleFactor: 1 });
@@ -14,7 +16,6 @@ page.on('console', (m) => {
 });
 const choice = page.getByRole('switch', { name: 'Prioritize frame rate' });
 const start = async (init) => {
-  const url = new URL('?dev&skip&nosave&t=.478&speed=0', process.env.GAME_URL || 'http://localhost:5173/');
   if (init)
     await page.addInitScript((key) => {
       if (!localStorage.getItem(key)) localStorage.setItem(key, JSON.stringify({ aa: 'taa', atmosphere: true }));

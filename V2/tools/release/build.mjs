@@ -34,6 +34,12 @@ const sizes = async () => {
 const raw = await sizes();
 const version = Date.now();
 let html = await readFile(here('index.html'), 'utf8');
+// Azure serves the same HTML at /v2 and /v2/. Set the base before the
+// browser can preload styles or images from the original game at /.
+if (process.argv.includes('--v2-site')) {
+  const head = await readFile('tools/release/v2-head.html', 'utf8');
+  html = html.replace('<head>', () => '<head>\n' + head);
+}
 const entry = html.match(/<script type="module"[^>]*src="\.\/(assets\/index-.*?\.js)"><\/script>/);
 if (!entry) throw Error('Missing game module');
 const js = await readFile(here(entry[1]));

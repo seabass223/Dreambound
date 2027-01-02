@@ -32,7 +32,11 @@ Use both linked Three.js resources and the creator’s **mobile-game-development
 
 Read [README.md](README.md) for controls and setup, [MODERNIZATION.md](MODERNIZATION.md) for test procedures and historical measurements, and [ART.md](ART.md) for provenance. [Agent-README.md](Agent-README.md) contains spoilers and details of the original systems. Check current source when those notes differ.
 
-## Latest local build
+## Published game
+
+[Play V2](https://dreambound.z13.web.core.windows.net/v2/) at `/v2/`. Release `1798909019552` keeps the [original game](https://dreambound.z13.web.core.windows.net/) at the site root. The two games use separate save slots and preferences. The offline worker and caches belong to `/v2/`. Follow [Azure deployment](MODERNIZATION.md#azure-deployment) for updates. Running a root deployment with `--prune` could remove V2.
+
+## Measured local build
 
 The [playthrough and performance report](docs/validation.md) and [measurements](docs/measurements.json) cover local build `1798857130791` on top of [9d565d8](https://github.com/seabass223/Dreambound/commit/9d565d8a1c4a024f85cefe219e4f335f88d40d6c). Follow [Run locally](README.md#run-locally) to try V2. The [33-second fixed-step preview](https://github.com/seabass223/Dreambound/blob/v2-preview-1798857130791/V2/docs/Dreambound-V2-preview.mp4) lives on a separate branch. The original published game is still in place.
 
