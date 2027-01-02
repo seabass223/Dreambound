@@ -8,6 +8,7 @@ import {openBrowser} from './browser.mjs';
 
 const root=process.env.GAME_URL||'http://127.0.0.1:5173/';
 const out=process.env.OUT||'tools/qa/out/switchgear';
+if(process.env.COVERAGE)assert.ok(process.env.COMPARE&&!process.env.ECO,'Coverage needs COMPARE and the full air pass');
 const browser=await openBrowser();
 try {
  await mkdir(out,{recursive:true});
@@ -20,8 +21,9 @@ try {
   }
  });
  await page.goto(new URL('NOTICE.txt',root).href);
- const loaded=await page.evaluate(async ([w,h,eco,compare])=>{
+ const loaded=await page.evaluate(async ([w,h,eco,compare,coverage])=>{
    const T=await import('/node_modules/three/build/three.module.js');
+   const {softwareDetected}=await import('/tools/qa/device/readings.js');
    const {sections}=await import('/src/render/passage.js');
    const {cullBatches}=await import('/src/render/blocks.js');
    const {loadCave,placeCave,LINES}=await import('/src/props/cave.js');
@@ -65,6 +67,89 @@ try {
    const cave=placeCave(ctx,asset,{origin,group,collider:{addGeometry:empty}});
    const cull=cullBatches(scene,camera,null,null,null,cave.root);
    const gl=renderer.getContext();
+   const air=fx.composer.passes.find(p=>p.uniforms?.uWells);
+   if(!air?.lamps?.lamps.length||!cave.root.getObjectByName('flowstone'))
+     throw Error('Missing cave detail. Check the scans and restart Vite after hot reloads.');
+   // Capture actual opaque depth before the composer reuses its buffers.
+   // No replacement materials: this preserves vertex shaders and alpha tests.
+   let depth;
+   if(coverage){
+     const {ShaderPass}=await import('/node_modules/three/examples/jsm/postprocessing/ShaderPass.js');
+     const target=new T.WebGLRenderTarget(w,h,{depthBuffer:false});
+     const pack=new ShaderPass({
+       uniforms:{surface:{value:null}},
+       vertexShader:air.material.vertexShader,
+       fragmentShader:`
+         #include <packing>
+         varying vec2 vUv;
+         uniform sampler2D surface;
+         void main(){gl_FragColor=packDepthToRGBA(texture2D(surface,vUv).r);}`
+     });
+     const render=air.render;
+     let captured=false;
+     air.render=(r,write,read,...rest)=>{
+       if(!read.depthTexture)throw Error('Missing scene depth');
+       pack.uniforms.surface.value=read.depthTexture;
+       pack.render(r,target,read);
+       captured=true;
+       render(r,write,read,...rest);
+     };
+     depth=(subset=false)=>{
+       if(!captured)throw Error('Depth pass did not run');
+       captured=false;
+       const pixels=new Uint8Array(w*h*4);
+       renderer.readRenderTargetPixels(target,0,0,w,h,pixels);
+       // Only the bisection can select an entirely offscreen group.
+       if(!subset&&!pixels.some(v=>v>0&&v<255))throw Error('Empty cave depth');
+       return pixels;
+     };
+   }
+   // On a mismatch, ask the original material which indexed triangle
+   // wrote the suspect depth in the uncropped scene. Keep the full
+   // projection and pixel grid so clipping at an edge stays identical.
+   function isolateDepth(i, full) {
+     const direct=renderer.renderBufferDirect;
+     let target, geometry, start, count;
+     renderer.renderBufferDirect=function(cam,s,g,m,o,...rest) {
+       if(cam!==camera)return direct.call(this,cam,s,g,m,o,...rest);
+       if(o!==target||!g.index)return;
+       geometry=g;
+       const saved={...g.drawRange};
+       try {
+         g.setDrawRange(start,count);
+         return direct.call(this,cam,s,g,m,o,...rest);
+       } finally {g.setDrawRange(saved.start,saved.count);}
+     };
+     function matches(first,n) {
+       start=3*first;count=3*n;
+       fx.render(0);
+       const sample=depth(true);
+       return full.subarray(i,i+4).every((v,k)=>v===sample[i+k]);
+     }
+     try {
+       for(const mesh of cave.root.children) {
+         if(!mesh.isMesh||!mesh.visible)continue;
+         target=mesh;geometry=null;
+         if(!matches(0,Infinity)||!geometry)continue;
+         let lo=0,hi=geometry.index.count/3;
+         while(hi-lo>1) {
+           const mid=Math.floor((hi+lo)/2);
+           if(matches(lo,mid-lo))hi=mid;
+           else lo=mid;
+         }
+         if(!matches(lo,1))continue;
+         const points=[0,1,2].map(k=>new T.Vector3()
+           .fromBufferAttribute(geometry.attributes.position,geometry.index.getX(3*lo+k))
+           .applyMatrix4(mesh.matrixWorld));
+         return {
+           name:mesh.name,triangle:lo,
+           viewDepths:points.map(p=>-p.clone().applyMatrix4(camera.matrixWorldInverse).z),
+           ndc:points.map(p=>p.project(camera).toArray()),
+         };
+       }
+     } finally {renderer.renderBufferDirect=direct;}
+     return null;
+   }
    const az=95*Math.PI/180;
    const at=(x,y,z)=>origin.clone()
       .addScaledVector(new T.Vector3(Math.cos(az),0,Math.sin(az)),15-z)
@@ -87,7 +172,7 @@ try {
         t+=1/60;
         for(const f of ctx.updaters)f(1/60);
       }
-      let before=0,v0,num=0,peak=0,mad=0;
+      let before=0,v0,full,num=0,peak=0,mad=0,diagnostic;
       const data=()=>{
         const a=new Uint8Array(w*h*4);gl.readPixels(0,0,w,h,gl.RGBA,gl.UNSIGNED_BYTE,a);
         return a;
@@ -95,10 +180,13 @@ try {
       if(compare){
         cull.tunnels=false;
         renderer.info.reset();fx.render(0);
-        v0=data();before=renderer.info.render.triangles;
+        v0=data();before=renderer.info.render.triangles-(coverage?1:0);
+        if(coverage)full=depth();
         cull.tunnels=true;
       }
       renderer.info.reset();fx.render(0);
+      const calls=renderer.info.render.calls-(coverage?1:0),triangles=renderer.info.render.triangles-(coverage?1:0);
+      const png=renderer.domElement.toDataURL().split(',')[1];
       if(compare){
          const v=data();
          for(let i=0;i<v.length;i++) {
@@ -108,16 +196,53 @@ try {
             mad+=d;
          }
          mad/=w*h*3;
+         if(coverage){
+            const near=depth();
+            const difference=(a,b)=>{
+              let changed=0,peak=0;
+              for(let i=0;i<a.length;i++)if(a[i]!==b[i]){
+                changed++;
+                peak=Math.max(peak,Math.abs(a[i]-b[i]));
+              }
+              return {changed,peak};
+            };
+            fx.render(0);
+            const repeatCulled=difference(v,data());
+            const repeatDepthCulled=difference(near,depth());
+            cull.tunnels=false;
+            fx.render(0);
+            const repeatFull=difference(v0,data());
+            const repeatDepthFull=difference(full,depth());
+            const surface=difference(near,full);
+            if(surface.changed){
+              const i=near.findIndex((v,i)=>v!==full[i])&~3;
+              const x=i/4%w,y=Math.floor(i/(4*w));
+              const z=a=>{
+                const d=(a[i]+(a[i+1]+(a[i+2]+a[i+3]/255)/256)/256)/256;
+                return camera.near/(1-d*(1-camera.near/camera.far));
+              };
+              // Independently check the pixel centre against the original
+              // triangles. WebGL framebuffers put the origin at bottom left.
+              const ray=new T.Raycaster();
+              ray.setFromCamera(new T.Vector2((x+.5)*2/w-1,(y+.5)*2/h-1),camera);
+              const hit=ray.intersectObjects(cave.root.children.filter(o=>o.isMesh&&o.visible),false)[0];
+              surface.first={x,y,culled:z(near),full:z(full),
+                ray:hit&&{name:hit.object.name,triangle:hit.faceIndex,z:-hit.point.applyMatrix4(camera.matrixWorldInverse).z}};
+              if(z(full)<z(near))surface.first.writer=isolateDepth(i,full);
+            }
+            cull.tunnels=true;
+            diagnostic={surface,repeatCulled,repeatFull,repeatDepthCulled,repeatDepthFull};
+         }
       }
-      const canvas=renderer.domElement;
-      return {before,num,peak,mad,png:canvas.toDataURL().split(',')[1],calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
+      return {before,num,peak,mad,diagnostic,png,calls,triangles,
         load:cave.uniforms.uAmp.value,levels:cave.uniforms.uLine.value.toArray(),error:gl.getError()};
    };
    const bay=[];
    cave.root.traverse((o)=>{if(o.geometry)bay.push([o.name,o.geometry.index?.count/3||0])});
    const edges=sections(cave.root.getObjectByName('cave_rock').geometry).map(s=>s.cuts.map(g=>[(g.x0+g.x1)*.5,g.y0+1.81,g.depth]));
-   return {edges,batches:cull.meshes,bay,switches:cave.switches.map(({meshes:[m]})=>m.position.toArray()),delta:at(1,1.6,2.5).distanceTo(cave.center)};
- },[+(process.env.WIDTH||1104),+(process.env.HEIGHT||621),!!process.env.ECO,!!process.env.COMPARE]);
+   return {width:w,height:h,softwareDetected:softwareDetected(gl),coverage,
+     edges,batches:cull.meshes,bay,switches:cave.switches.map(({meshes:[m]})=>m.position.toArray()),delta:at(1,1.6,2.5).distanceTo(cave.center)};
+ },[+(process.env.WIDTH||1104),+(process.env.HEIGHT||621),!!process.env.ECO,!!process.env.COMPARE,!!process.env.COVERAGE]);
  console.log({...loaded,edges:loaded.edges.map(e=>e.length)});assert.ok(loaded.delta<.001);
  const poses={
     panel:[.66,1.48,2.47,.77,1.23,.65,56,10,148],
@@ -212,6 +337,7 @@ try {
    if(pose.at(-1)>130)assert(Math.abs(stats.load-(1-.2*stats.levels.reduce((a,b)=>a+b)))<.0015);
    report[name]=stats;
    console.log(name,stats.calls,stats.triangles,stats.load,stats.before,stats.num,stats.peak,stats.mad);
+   if(stats.diagnostic)console.log('Diagnosis',name,JSON.stringify(stats.diagnostic));
    const bytes=Buffer.from(png,'base64');
    if(/^state\d+$/.test(name))await pilots(bytes,pose[7]);
    await writeFile(out+'/'+name+'.png',bytes);
@@ -221,11 +347,15 @@ try {
    assert(dark<83&&light>195);
    if(!process.env.SHOTS)assert.equal(readings,64);
  }
- await writeFile(out+'/stats.json',JSON.stringify({loaded,report},null,2));
+ await writeFile(out+'/stats.json',JSON.stringify({browser:browser.browserType().name(),version:browser.version(),loaded,report},null,2));
  if(process.env.COMPARE){
     const all=Object.values(report);
     const total=k=>all.reduce((s,v)=>s+v[k],0);
     console.log('Comparison',{views:all.length,full:total('before'),next:total('triangles'),differingChannels:total('num'),peak:Math.max(...all.map(v=>v.peak))});
+    if(process.env.COVERAGE)for(const [name,v] of Object.entries(report)){
+       for(const key of ['repeatCulled','repeatFull','repeatDepthCulled','repeatDepthFull','surface'])
+         assert.equal(v.diagnostic[key].changed,0,name+' '+key);
+    }
     assert.equal(total('num'),0);
  }
  console.log('PASS generator bay and breaker states');

@@ -67,6 +67,8 @@ export function profileMemory() {
   watch('bindBuffer', (t, o) => (bound[t] = o));
   watch('bufferData', (t, d) => put(buffers, bound[t], 'buffers', typeof d === 'number' ? d : d?.byteLength));
   watch('deleteBuffer', (o) => put(buffers, o, 'buffers'));
+  // Return the current totals without traversing the scene during play.
+  window.resourceBytes = () => ({ ...bytes });
   window.resources = () => {
     const allocated = new Set(),
       textures = new Map();

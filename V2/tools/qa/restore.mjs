@@ -3,6 +3,37 @@ import { openBrowser, waitForGame, phone } from './browser.mjs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import assert from 'node:assert/strict';
 
+async function loseGraphics(loading) {
+  if (loading && (window.preloadStats || document.querySelector('#veil.failed')))
+    throw Error('Did not see the material preparation stage');
+  const progress = loading && document.querySelector('#veil .eta').textContent;
+  const canvas = loading ? document.querySelector('#app canvas') : renderer.domElement;
+  const control = canvas.getContext('webgl2').getExtension('WEBGL_lose_context');
+  if (!control) throw Error('WEBGL_lose_context required for this test');
+  const event = name =>
+    new Promise(resolve => canvas.addEventListener('webglcontext' + name, resolve, { once: true }));
+  const lost = event('lost');
+  control.loseContext();
+  await lost;
+  const message = document.getElementById('graphics-recovery');
+  if (!message?.offsetWidth) throw Error('Missing recovery state');
+  if (!loading) {
+    const state = JSON.stringify({ ...saves.snapshot(), time: 0 });
+    capture.step(0.05);
+    if (state !== JSON.stringify({ ...saves.snapshot(), time: 0 }))
+      throw Error('The game advanced during context loss');
+  }
+  await new Promise(resolve => setTimeout(resolve, 200));
+  const restored = event('restored');
+  control.restoreContext();
+  await Promise.race([
+    restored,
+    new Promise((_, reject) => setTimeout(() => reject(Error('Restore timeout')), 90000)),
+  ]);
+  if (message.isConnected) throw Error('Recovery overlay stayed up');
+  return progress;
+}
+
 const env = process.env;
 const output = env.OUT || 'tools/qa/out/recover';
 const browser = await openBrowser();
@@ -26,7 +57,28 @@ try {
   await mkdir(output, { recursive: true });
   const url = new URL('?dev&skip&nosave&t=.478', env.GAME_URL || 'http://127.0.0.1:5173/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 180000 });
+  if (env.DURING_LOAD === '1') {
+    // Use this with a browser that lacks KHR_parallel_shader_compile.
+    // Lose the actual context after some synchronous links have finished.
+    await page.waitForFunction(() => {
+      if (window.preloadStats || document.querySelector('#veil.failed')) return true;
+      if (document.querySelector('#veil .stage')?.textContent !== 'Preparing materials') return false;
+      const value = document.querySelector('#veil .eta').textContent;
+      if (!value.endsWith('%')) throw Error('Expected measured progress for a new device');
+      const percent = parseInt(value, 10);
+      window.firstProgress ??= percent;
+      return percent > window.firstProgress;
+    }, null, { timeout: 180000 });
+    const lostAt = await page.evaluate(loseGraphics, true);
+    console.log('Restored while preparing materials at', lostAt);
+  }
   await waitForGame(page);
+  if (env.DURING_LOAD === '1') {
+    const opening = await page.evaluate(() => preloadStats.opening);
+    assert.equal(opening.parallel, false);
+    assert.ok(opening.staged.slices > 1 && opening.staged.programs > 0);
+    console.log('Completed material preparation', opening.staged);
+  }
   await page.evaluate((size) => {
     capture.begin(size);
     clock.speed = 0;
@@ -64,31 +116,7 @@ try {
         lookAtPt(0, 2, 0);
       });
     const before = await page.evaluate(() => recoverSample());
-    await page.evaluate(async () => {
-      const canvas = renderer.domElement;
-      const gl = renderer.getContext();
-      const control = gl.getExtension('WEBGL_lose_context');
-      if (!control) throw Error('WEBGL_lose_context required for this test');
-      const event = (name) =>
-        new Promise((resolve) => canvas.addEventListener('webglcontext' + name, resolve, { once: true }));
-      const lost = event('lost');
-      control.loseContext();
-      await lost;
-      const message = document.getElementById('graphics-recovery');
-      if (!message?.offsetWidth) throw Error('Missing recovery state');
-      const state = JSON.stringify({ ...saves.snapshot(), time: 0 });
-      capture.step(0.05);
-      if (state !== JSON.stringify({ ...saves.snapshot(), time: 0 }))
-        throw Error('The game advanced during context loss');
-      await new Promise((resolve) => setTimeout(resolve, 200));
-      const restored = event('restored');
-      control.restoreContext();
-      await Promise.race([
-        restored,
-        new Promise((_, reject) => setTimeout(() => reject(Error('Restore timeout')), 90000)),
-      ]);
-      if (message.isConnected) throw Error('Recovery overlay stayed up');
-    });
+    await page.evaluate(loseGraphics, false);
     const after = await page.evaluate(() => recoverSample());
     const stable = await page.evaluate(() => recoverSample());
     for (const [phase, { image, ...stats }] of Object.entries({ before, after, stable })) {
@@ -111,6 +139,33 @@ try {
     }
     assert.deepEqual(errors, []);
   }
+  // A normal draw can succeed with old disposal listeners still installed.
+  // Force reallocation and a touch texture eviction on the restored context.
+  const reallocated = await page.evaluate(() => {
+    const gl = renderer.getContext();
+    capture.begin({ width: 576, height: 324 });
+    lighting.setShadowQuality(lighting.sun.shadow.mapSize.x === 1024 ? 'medium' : 'low');
+    fx.setAA(fx.aa === 'taa' ? 'fxaa' : 'taa');
+    capture.step(0.001);
+    const resized = gl.getError();
+    const { top, bottom } = ctx.elevators.find(e => e.id === 'dome').ends;
+    const before = imageStats.evictions;
+    ctx.onRide(true, bottom, top);
+    ctx.onRide(false);
+    capture.step(0.001);
+    return {
+      resized, error: gl.getError(), evicted: imageStats.evictions - before,
+      width: gl.drawingBufferWidth, height: gl.drawingBufferHeight,
+      triangles: renderer.info.render.triangles,
+    };
+  });
+  assert.equal(reallocated.resized, 0);
+  assert.equal(reallocated.error, 0);
+  assert.deepEqual([reallocated.width, reallocated.height], [576, 324]);
+  assert.ok(reallocated.triangles > 1000);
+  if (env.MOBILE === '1') assert.ok(reallocated.evicted > 0);
+  assert.deepEqual(errors, []);
+  console.log('PASS post-recovery resize, shadows, AA and landing preparation', reallocated);
   console.log('PASS WebGL context restoration');
 } finally {
   await browser.close();

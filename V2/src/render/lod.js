@@ -30,6 +30,16 @@ export function lodScaleFor(camera) {
   return Math.tan(THREE.MathUtils.degToRad(camera.fov) / 2) / Math.tan(THREE.MathUtils.degToRad(LOD_REF_FOV) / 2);
 }
 
+// Evaluate the same bands for a real camera and a future view without
+// mutating the live object's visibility or switching its material.
+export function lodState(e, eye, scale) {
+  const d = e.sphere.center.distanceTo(eye), r = e.sphere.radius;
+  const near = Math.max(0, d - r) * scale, far = (d + r) * scale;
+  if ((e.out && near >= e.out[1]) || (e.fin && far <= e.fin[0])) return 0;
+  if ((e.out && far > e.out[0]) || (e.fin && near < e.fin[1])) return 1;
+  return 2;
+}
+
 const NO_IN = [-2, -1], NO_OUT = [1e7, 2e7];
 
 function injectFade(sh, band, scale) {
@@ -81,6 +91,7 @@ function sync(v) {
   if (!b) return;
   if (b.color) v.color.copy(b.color);
   if (b.emissive) { v.emissive.copy(b.emissive); v.emissiveIntensity = b.emissiveIntensity; }
+  if (v.map !== b.map) v.map = b.map;
   v.opacity = b.opacity;
 }
 
@@ -193,11 +204,7 @@ export class LodSystem {
     const half = Math.atan(Math.hypot(1,cam.aspect)/cam.projectionMatrix.elements[5]);
     for (const e of this.entries) {
       if (e.dynamic || e.stale) { this.bounds(e); e.stale = false; }
-      const d = e.sphere.center.distanceTo(_cam);
-      const near = Math.max(0, d - e.sphere.radius) * s, far = (d + e.sphere.radius) * s;
-      let st = 2;                                                     // 0 hidden, 1 fading, 2 solid
-      if ((e.out && near >= e.out[1]) || (e.fin && far <= e.fin[0])) st = 0;
-      else if ((e.out && far > e.out[0]) || (e.fin && near < e.fin[1])) st = 1;
+      const st = lodState(e, _cam, s);  // 0 hidden, 1 fading, 2 solid
       if (st !== e.state) this.apply(e, st);
       if (st === 1 && e.fade) for (const m of e.meshes) sync(m.material);
     }
@@ -301,8 +308,9 @@ export class InstancedLod {
     this.adaptive = this.cull && name!=='floor:shale' && name!=='floor:shore';
     // A rock behind the player can shadow a path in front of them.
     // Keep these casters in a second, contiguous part of the same buffer.
-    // No second mesh or per-frame allocation. The rock models have a
-    // rigid transform with uniform scale and no vertex displacement.
+    // No second mesh or per-frame allocation. The stones rotate about
+    // Y only. Y scale is at least the horizontal scale, even on the
+    // creek bed, so it bounds the whole stone in every direction.
     if (staticCasters) {
       this.cull = true;
       this.tail = new Uint32Array(this.n);
@@ -391,6 +399,26 @@ export class InstancedLod {
   }
 
   key(ix, iz) { return (ix + 32768) * 65536 + (iz + 32768); }
+
+  // The grid retains world-space origins even when every draw count is
+  // zero. Use it to prepare nearby materials outside the current frustum.
+  distanceWithin(eye, radius) {
+    const { cell, grid, skip, pos } = this;
+    let closest = Infinity;
+    const x = Math.floor(eye.x / cell), z = Math.floor(eye.z / cell);
+    const range = Math.ceil(radius / cell);
+    for (let i = x - range; i <= x + range; i++)
+      for (let j = z - range; j <= z + range; j++) {
+        const list = grid.get(this.key(i, j));
+        if (!list) continue;
+        for (const k of list) {
+          if (skip[k]) continue;
+          const d = (eye.x - pos[3*k]) ** 2 + (eye.y - pos[3*k+1]) ** 2 + (eye.z - pos[3*k+2]) ** 2;
+          if (d < closest) closest = d;
+        }
+      }
+    return closest <= radius*radius ? Math.sqrt(closest) : Infinity;
+  }
 
   // Skip every instance where test(x, y, z) holds, and gather again at the next update.
   hideWhere(test) {

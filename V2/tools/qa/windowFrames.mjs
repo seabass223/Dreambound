@@ -26,13 +26,17 @@ try {
   const url = new URL('?dev&skip&nosave&t=.478', process.env.GAME_URL || 'http://127.0.0.1:5173/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await waitForGame(page);
-  await page.evaluate((size) => {
+  const [x, y, z] = await page.evaluate((size) => {
     capture.begin(size);
     capture.step(0.001);
+    return ctx.house.wake.bed.toArray();
   }, size);
   const poses = {
     stand: null,
-    bed: [6.9, 1.37, 2.05, -4, 2, 1.4],
+    // The bed marker is the base of the intro pose, inside the bedding.
+    // Use the lying and seated eye offsets from sequences/intro.js.
+    bed: [x, y + 0.22, z, -4, 2, 1.4],
+    sitting: [x, y + 0.84, z, -4, 2, 1.4],
     curtain: [5.5, 2.25, 0.45, 5.66, 2.25, 4.25],
     bath: [5.15, 2.25, -1.5, 7.55, 2.22, -2.5],
     lounge: [0.3, 2.32, 0.25, -5, 2.32, 0],
@@ -40,13 +44,14 @@ try {
   };
   let total = 0;
   for (const name of Object.keys(poses)) {
-    const { before, after, different, mean, max, image, glError } = await page.evaluate((pose) => {
+    const { before, after, different, mean, max, image, glError, green } = await page.evaluate((pose) => {
       const gl = renderer.getContext(),
         lod = ctx.lod,
         mask = lod.cabinSight;
       if (pose) {
         camera.position.set(...pose.slice(0, 3));
         camera.lookAt(...pose.slice(3));
+        camera.updateMatrixWorld();
       }
       function draw(clip) {
         lod.cabinSight = clip ? mask : null;
@@ -73,8 +78,8 @@ try {
         light += b.pixels[i + 1];
         if (d > 3) different++;
       }
-      if (light < a.pixels.length * 2) throw Error('Underexposed or missing picture');
       return {
+        green: (light * 4) / a.pixels.length,
         before: a.tri,
         after: b.tri,
         different,
@@ -85,14 +90,15 @@ try {
       };
     }, poses[name]);
     await writeFile(output + '/' + name + '.png', Buffer.from(image, 'base64'));
-    console.log(name, { before, after, different, mean, max, glError });
+    console.log(name, { before, after, different, mean, max, glError, green });
+    assert.ok(green >= 8, 'Underexposed or missing picture at ' + name);
     assert.ok(mean < 0.015 && different < 80, 'Visible losses at ' + name);
     assert.equal(glError, 0);
     total += before - after;
   }
   assert.ok(total > 30000);
   assert.deepEqual(errors, []);
-  console.log('PASS cabin visibility,', total, 'triangles saved across six poses');
+  console.log('PASS cabin visibility,', total, 'triangles saved across', Object.keys(poses).length, 'poses');
 } finally {
   await browser.close();
 }

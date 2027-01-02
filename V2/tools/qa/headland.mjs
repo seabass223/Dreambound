@@ -107,3 +107,18 @@ const views = Array.from({ length: 35 }, (_, i) => view(18 - i, 0.5 * Math.sin(i
 const peak = Math.max(...views.map((x) => x.triangles));
 assert.ok(peak > 100 && peak < 235000);
 console.log('PASS final path', { patches, chips: chips.length, closest, strip, tallest, farthest, peak, far });
+
+// A debug jump from the broken stairs can land on the axis while
+// the fall still owns the camera. Exercise the look-ahead point too.
+const { createFall } = await imp('sequences/fall.js');
+for (const [offset, speed] of [[0, 0], [0, 1], [0.25, -1]]) {
+  const player = {
+    feet: new T.Vector3(stack.cx + stack.wallReach() + 1, stack.top, stack.cz),
+    vel: new T.Vector3(speed, -4, 0), pitch: 0, safeSpot: () => null,
+  };
+  const fall = createFall({ player, fx: {}, audio: { loop() {} }, stacks: { end: stack } });
+  player.feet.x = stack.cx + offset;
+  fall.update(1 / 60);
+  assert.ok(player.feet.toArray().every(Number.isFinite));
+}
+console.log('PASS finite fall on the island axis');

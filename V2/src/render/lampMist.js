@@ -6,6 +6,7 @@
 // Comes before temporal reconstruction and bloom. No shaft sprites.
 import * as T from 'three';
 export const MIST_GLSL=/* glsl */ `
+uniform bool uCaveMist;
 uniform int uWells;
 uniform vec4 uHalo[6];
 uniform vec3 uPlumb;
@@ -36,8 +37,9 @@ vec3 lampMist(vec3 image,vec2 xy,float z) {
    for(int i=0;i<6;i++){
       if(i>=uWells)break;
       vec3 lampPos=uHalo[i].xyz;
-      float w=uHalo[i].w;
-      bool pendant=w>1.7;
+      // The sign encodes the fixture. Its magnitude can fade to zero.
+      bool pendant=uHalo[i].w<0.;
+      float w=abs(uHalo[i].w);
       float r=pendant?.328:.144;
       float orbit=veilLobe(ray,z,lampPos,r,1.);
       float head=pendant?2.56:.929;
@@ -57,11 +59,18 @@ vec3 lampMist(vec3 image,vec2 xy,float z) {
 // prefer the hanging pendant and active socket lights. Down a winding
 // tunnel fade to zero over the next bend.
 export function wellUniforms(){
- return {uWells:{value:0},uHalo:{value:Array.from({length:6},()=>new T.Vector4())},uPlumb:{value:new T.Vector3()}};
+ return {
+   uCaveMist: { value: false },
+   uWells: { value: 0 },
+   uHalo: { value: Array.from({length:6},()=>new T.Vector4()) },
+   uPlumb: { value: new T.Vector3() },
+ };
 }
 export function lightWells(u,camera,local,enabled){
   u.uWells.value=0;
-  if(!enabled||!local?.ready())return;
+  // The air stays damp when a switch opens or the last lamp leaves view.
+  u.uCaveMist.value = !!(enabled && local?.ready());
+  if (!u.uCaveMist.value) return;
   const {lamps,power}=local;
   const max=u.uHalo.value.length;
   const up=u.uPlumb.value.set(0,1,0).transformDirection(camera.matrixWorldInverse);
@@ -70,7 +79,7 @@ export function lightWells(u,camera,local,enabled){
   let count=0;
   for(let i=0;i<lamps.length;i++) {
     const b=lamps[i], point=b.view, dist=b.world.distanceToSquared(camera.position);
-    const pendant=b.intensity>1;
+    const { pendant } = b;
     const far=pendant?25:b.hub?21:14;
     if(dist>far*far)continue;
     const power=b.line<0?1:energy.getComponent(b.line);
@@ -96,6 +105,6 @@ export function lightWells(u,camera,local,enabled){
     const b=local.visible[i];
     const value=b.w*(cut?T.MathUtils.smoothstep(b.score/cut,1.,1.54):1.);
     if(value<=.005)continue;
-    u.uHalo.value[u.uWells.value++].copy(b.view).w=value;
+    u.uHalo.value[u.uWells.value++].copy(b.view).w=b.pendant ? -value : value;
   }
 }

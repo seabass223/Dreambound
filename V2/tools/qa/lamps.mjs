@@ -6,7 +6,40 @@ import assert from 'node:assert/strict';
 import { fileURLToPath } from 'node:url';
 import * as THREE from 'three';
 import { shareZoneLamp } from '../../src/render/lightpool.js';
+import { lightWells, wellUniforms } from '../../src/render/lampMist.js';
 import { openBrowser } from './browser.mjs';
+
+// A pendant stays wide through the distance fade, even below the power
+// of a work light. Losing the last light must leave ambient mist in place.
+{
+  const u = wellUniforms();
+  const camera = new THREE.PerspectiveCamera(68, 16 / 9, .08, 14000);
+  const lamp = { world: new THREE.Vector3(), view: new THREE.Vector3(), pendant: true, intensity: 1.85, line: -1 };
+  const local = { lamps: [lamp], visible: [], power: { value: new THREE.Vector4(1,0,0,0) }, ready: () => true };
+  let previous = Infinity;
+  for (let distance = 10; distance <= 25; distance += .1) {
+    lamp.world.set(0, 2.6, -distance);
+    lightWells(u, camera, local, true);
+    assert.equal(u.uCaveMist.value, true);
+    const weight = u.uWells.value ? -u.uHalo.value[0].w : 0;
+    assert.ok(weight >= 0 && weight <= previous);
+    previous = weight;
+  }
+  assert.equal(previous, 0);
+  Object.assign(lamp, { pendant: false, intensity: .58, line: 0 });
+  lamp.world.set(0, .91, -7);
+  lightWells(u, camera, local, true);
+  assert.equal(u.uHalo.value[0].w, .58);
+  local.power.value.x = 0;
+  lightWells(u, camera, local, true);
+  assert.equal(u.uWells.value, 0);
+  assert.equal(u.uCaveMist.value, true);
+  lightWells(u, camera, local, false);
+  assert.equal(u.uCaveMist.value, false);
+  local.ready = () => false;
+  lightWells(u, camera, local, true);
+  assert.equal(u.uCaveMist.value, false);
+}
 
 // Check independent flame animation, tunnel intensity and masks installed
 // by the preloader. A missing optional hearth must still light the hub.

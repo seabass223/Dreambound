@@ -67,6 +67,17 @@ farA:[-302,6,168,-326.18,11.48,186.72],
   timberline:[109.66,11.35,-314.68,102.18,13.1,-325.74],
   pines:[116.92,11.6,-309.35,103.4,14.1,-324.73],
   tower: [105, 10, -319, 95, 15, -335],
+  sleepers: [269.1635, 21.1501, 228.425, 270.3786, 21.626, 227.9498],
+  hairpin: [269.5266, 30.5969, 246.9175, 270.9467, 31.4976, 247.9595],
+  descent: [276.8892, 23.4047, 224.3187, 273.0014, 22.6188, 225.8947],
+  mineTrail: [233.4851, 2.0762, 219.7948, 232.762, 2.5711, 222.9115],
+  shallows: [-273.5792, 5.3825, 169.2247, -275.7067, 6.0434, 172.7693],
+  bankStone: [-273.5792, 5.3825, 169.2247, -272.7614, 5.3051, 169.93],
+  whitewater: [-261.0671, 5.3543, 162.3939, -260.6577, 5.1686, 163.3933],
+  creekBend: [-261.0671, 5.3543, 162.3939, -264.9526, 5.6418, 165.4738],
+  // Feet and aim point in the bunker's frame, relative to the door sill.
+  hatch: [0.76, 0.1, -2.12, 0, 1.24, 0.1],
+  stairwell: [-0.17, -2.51, 4.94, 0, 1.2, 0.1],
   mountain: [295, 51, 262, 285, 44, 245],
   aerial: [-95, 30, 85, 0, -7, 0],
   redwood: [-251, 23, 112, -313, 28, 185],
@@ -215,12 +226,16 @@ try {
   for (const id of shots) {
     assert.ok(id in poses, 'Unknown camera ' + id);
     const shot = await page.evaluate(
-      ({ pose, still, mode, atmosphere, compare, field, powered }) => {
+      ({ pose, bunker, still, mode, atmosphere, compare, field, powered }) => {
         if (field) ctx.lod.fieldTarget = ctx.lod.field = Number(field);
         if (mode) fx.setAA(mode);
         if (atmosphere === '0') fx.atmosphere = false;
         fx.temporal?.reset();
         if (pose.length) {
+          if (bunker) {
+            const world = i => new THREE.Vector3().fromArray(pose, i).applyMatrix4(ctx.bunker.frame.m).toArray();
+            pose = [...world(0), ...world(3)];
+          }
           player.zone = pose[1] < -2000 ? 'tunnel' : 'surface';
           player.place(...pose.slice(0, 3), 0);
           player.updateCamera(0);
@@ -273,6 +288,7 @@ try {
       },
       {
         pose: poses[id],
+        bunker: id === 'hatch' || id === 'stairwell',
         still: Number(env.REPEAT || 0),
         mode: env.AA,
         atmosphere: env.AIR,

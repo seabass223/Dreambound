@@ -1,6 +1,9 @@
 // Inlined after the release descriptor. Start from the selected bytes
 // immediately, independently of service worker support and network checks.
 const root = new URL('./', location.href).href;
+// The installed page can still be running while a newer inventory is
+// staged. Identify this page's own build without a network request.
+document.documentElement.dataset.release = String(release.version);
 const digest = async (bytes) =>
   Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), (n) =>
     n.toString(16).padStart(2, '0')

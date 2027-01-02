@@ -825,7 +825,10 @@ export function buildSequoia(ctx, { x, y, z, doorDir, batcher, collider }) {
   const canopy = cards(nearGeo, 'sequoia-canopy');
   canopy.castShadow = true;
   canopy.receiveShadow = true;
-  canopy.customDepthMaterial = new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking, map, alphaTest: fm.alphaTest });
+  // Match the two-sided alpha-to-coverage shadow pass when precompiling.
+  canopy.customDepthMaterial = new THREE.MeshDepthMaterial({
+    depthPacking: THREE.RGBADepthPacking, map, alphaTest: 0.5, side: fm.side,
+  });
   const far = cards(farGeo, 'sequoia-canopy:far');
   const band = scans.needles ? [86, 116] : FAR_BAND;
   ctx.lod.add(canopy, { out: band, name: 'sequoia-canopy' });

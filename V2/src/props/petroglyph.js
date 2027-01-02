@@ -398,7 +398,10 @@ function petroglyphMaterial(kind = 'tower') {
         totalEmissiveRadiance += uGlyphGlow * texture2D( normalMap, vNormalMapUv ).a;`);
   };
   m.customProgramCacheKey = () => key() + '|glyph';
-  m.userData.carve = carve;
+  // Material.clone serializes enumerable userData to JSON. Keep the
+  // inspector handle without serializing the full carving on each LOD
+  // clone. Both shader variants already share uCarve above.
+  Object.defineProperty(m.userData, 'carve', { value: carve });
   m.userData.glow = uGlow;
   return (glyphMats[kind] = m);
 }

@@ -67,6 +67,20 @@ const stone = lod.addInstanced(
 );
 const a = stone.levels[0];
 assert.equal(a.transforms.count, n);
+// Opening and lift preparation must find instances behind the camera
+// even before the first gather. Include cell boundaries and hidden points.
+const origin = new T.Vector3().fromArray(grass.pos);
+assert.equal(grass.distanceWithin(origin, 0), 0);
+grass.skip[0] = 1;
+for (const eye of [origin, new T.Vector3(11, 3, -22), new T.Vector3(-300, -7, 176), new T.Vector3(0, -2400, 0)]) {
+  let nearest = Infinity;
+  const point = new T.Vector3();
+  for (let i = 0; i < n; i++)
+    if (!grass.skip[i]) nearest = Math.min(nearest, point.fromArray(grass.pos, i * 3).distanceTo(eye));
+  for (const radius of [0, 14, 95])
+    assert.equal(grass.distanceWithin(eye, radius), nearest <= radius ? nearest : Infinity);
+}
+grass.skip[0] = 0;
 let saved = 0;
 for (const l of grass.levels) {
   assert.equal(l.selected.length, l.transforms.count);

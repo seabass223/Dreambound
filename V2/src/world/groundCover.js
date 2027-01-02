@@ -15,7 +15,7 @@ const packing = {
   end: [956, 528, 192],
 };
 
-export function coverMap(stacks, meadow, forest) {
+export function coverMap(stacks, meadow, forest, instances = []) {
   const pixels = new Uint8Array(w * h * 2);
   const frames = {};
   for (const [key, stack] of Object.entries(stacks)) {
@@ -84,6 +84,19 @@ export function coverMap(stacks, meadow, forest) {
       stamp(x, z, s, s, 1, 0, bush ? 0.58 : 0.91, bush ? 0.22 : 0);
     }
   }
+  // Include creek cobbles and field stones after the path clearances
+  // have been applied. Gravel below the map's resolution can be skipped.
+  for (const group of instances) {
+    if (!/^stones\d/.test(group.name) && group.name !== 'floor:stone') continue;
+    const m = group.matrices;
+    for (let i = 0; i < group.n; i++) {
+      if (group.skip[i]) continue;
+      const p = 16*i;
+      const s = Math.hypot(m[p], m[p+2]);
+      if (s < .12) continue;
+      stamp(m[p+12], m[p+14], 2.04*s, 1.85*s, m[p]/s, m[p+2]/s, .96, 0);
+    }
+  }
   const texture = new THREE.DataTexture(pixels, w, h, THREE.RGFormat);
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipMapLinearFilter;
@@ -93,8 +106,8 @@ export function coverMap(stacks, meadow, forest) {
   return { texture, frames };
 }
 
-export function applyCover(stacks, grass, forest) {
-  const { texture, frames } = coverMap(stacks, grass, forest);
+export function applyCover(stacks, grass, forest, instances) {
+  const { texture, frames } = coverMap(stacks, grass, forest, instances);
   for (const { stack, window } of Object.values(frames)) {
     const mesh = stack.capMesh,
       base = mesh.material,

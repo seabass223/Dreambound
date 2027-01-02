@@ -5,9 +5,26 @@
 import { openBrowser } from './browser.mjs';
 import assert from 'node:assert/strict';
 import { writeFile, mkdir } from 'node:fs/promises';
+import sharp from 'sharp';
 
 const out = process.env.OUT || 'tools/qa/out/crowns';
 const base = process.env.GAME_URL || 'http://127.0.0.1:5173/';
+
+// Compare the two ends of a fade at the same resolution. Weight edge
+// pixels by coverage so a spray only a fraction of a pixel wide counts.
+async function silhouette(a, b, size) {
+  const alpha = (name) =>
+    sharp(out + '/' + name + '.png').resize(size).extractChannel('alpha').raw().toBuffer();
+  const [x, y] = await Promise.all([alpha(a), alpha(b)]);
+  let intersection = 0, union = 0;
+  for (let i = 0; i < x.length; i++) {
+    intersection += Math.min(x[i], y[i]);
+    union += Math.max(x[i], y[i]);
+  }
+  assert(union > 0);
+  return 100 * intersection / union;
+}
+
 const browser = await openBrowser();
 try {
   await mkdir(out, { recursive: true });
@@ -123,6 +140,7 @@ try {
     },
     Number(process.env.SIZE || 416)
   );
+  assert.equal(models.pine, 4, 'Expected all four pine LODs. Check the scans and restart Vite after hot reloads.');
   const result = [];
   for (const pixels of (process.env.SIZES || process.env.SIZE || '416').split(',').map(Number))
     for (const phase of (process.env.SKY || '.19,.478').split(',').map(Number)) {
@@ -143,14 +161,24 @@ try {
             const name =
               [s, Math.round(phase * 1000), Math.round(angle * 100), i].join('-') +
               (process.env.SIZES ? '-' + pixels : '');
-            result.push({ name, s, i, az, pitch, phase, pixels, ...stats });
             await writeFile(out + '/' + name + '.png', Buffer.from(png, 'base64'));
+            if (i && process.env.OVERLAP === '1') {
+              stats.compareSize = Math.max(1, Math.floor(pixels / (2 * i)));
+              stats.overlap = await silhouette(result.at(-1).name, name, stats.compareSize);
+            }
+            result.push({ name, s, i, az, pitch, phase, pixels, ...stats });
             console.log(name, stats.tris, stats.cover, stats.luma, stats.avg);
           }
         }
       }
     }
   await writeFile(out + '/trees.json', JSON.stringify(result, null, 2));
+  for (const [key, rows] of Object.entries(Object.groupBy(
+    result.filter((r) => r.overlap != null), (r) => r.s + '-' + r.i + ' @ ' + r.compareSize
+  ))) {
+    const mean = rows.reduce((sum, row) => sum + row.overlap, 0) / rows.length;
+    console.log(key, 'mean silhouette overlap', mean.toFixed(3) + '%');
+  }
   console.log('PASS tree inspections', result.length);
 } finally {
   await browser.close();

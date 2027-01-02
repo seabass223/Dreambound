@@ -399,7 +399,7 @@ export function createTorBlast(ctx, stack, { tor, batch, blast, water, parent })
 
   const chunkMat = patchMaterial(Object.assign(M.cliff.clone(), { shadowSide: THREE.FrontSide, name: 'tor-debris' }));
   // (Their own shadow-depth material, as the boulders': props/movableRocks.js.)
-  const chunkDepth = new THREE.MeshDepthMaterial();
+  const chunkDepth = new THREE.MeshDepthMaterial({ map: chunkMat.map });
   let stumpTop = tor.frame.yRim, stumpGrid = null, debris = null, flying = null, mixer = null, action = null;
   const proxies = [];
   const chunks = blast?.chunks ?? [];

@@ -1,7 +1,7 @@
 import { towerHardware, steelFrame, ferrule } from './lattice.js';
 import { beaconGeometry, beaconLens } from './beacon.js';
 import { farMaterial } from '../render/lod.js';
-import { ModelMapLoader } from '../render/modelMaps.js';
+import { ModelMapLoader, telescopeMap } from '../render/modelMaps.js';
 import { addLattice } from '../render/linework.js';
 import * as THREE from 'three';
 import { GLTFLoader } from '../render/gltf.js';
@@ -78,7 +78,7 @@ export async function loadTowerKit() {
     t.colorSpace = k === 'albedo' ? THREE.SRGBColorSpace : THREE.NoColorSpace;
     t.anisotropy = 8;
   }
-  return { gltf, ...T };
+  return { gltf, ...T, distant: await telescopeMap(T.albedo) };
 }
 
 // Each part's meshes merged into one geometry in the part's own frame, the shared material, and the model's numbers.
@@ -414,6 +414,12 @@ export function buildPowerTower(ctx, { base, rotY = 0, batcher, collider }) {
   // all three capacitors, merged to a far silhouette beyond the catwalk. The leads are cables in the tower's batch.
   const kit = ctx.towerKitAsset ? towerKit(ctx.towerKitAsset) : null;
   if (kit) {
+    // Only the telescope can resolve this kit from another island. Use
+    // the smaller colour atlas there. The lamps have their own material.
+    const asset = ctx.towerKitAsset;
+    if (asset.distant) ctx.updaters.push(() => {
+      kit.mat.map = ctx.fx.scope ? asset.distant : asset.albedo;
+    });
     const placed = (g, F) => g.clone().applyMatrix4(m.clone().multiply(F));
     swFrames.forEach((F, i) => {
       const g = mergeGeometries([placed(kit.box, F), placed(kit.tags[i], F), placed(kit.panel, panelFrames[i])], false);

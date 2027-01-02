@@ -2,11 +2,11 @@
 // movement and interaction raycasts from the waking camera to the credits.
 // This is an input driver with knowledge of the puzzles. No placement,
 // state writes, fast travel, skipped sequences or puzzle solve hooks.
-// Render sampled scenes only and accelerate the fixed-step simulation.
-export async function expedition() {
+// By default only sampled scenes render. The paced run draws every step.
+export async function expedition(noWebAudio = false) {
   const log = [];
   if (!capture.input.started) document.querySelector('.begin').click();
-  const controls = window.controllerRun || window.touchRun;
+  const controls = window.controllerRun || window.touchRun || window.pacedRun;
   const driver = controls || capture;
   if (!controls) capture.begin({ width: 0 });
   const fxDraw = fx.render,
@@ -30,10 +30,12 @@ export async function expedition() {
   function onlyStaging(scene, camera) {
     if (scene.userData?.prepareLanding) return draw.call(renderer, scene, camera);
   }
-  renderer.render = onlyStaging;
-  fx.render = () => {};
-  lighting.envHold = true;
-  if (window.resources) ctx.warmRides = true;
+  if (!window.pacedRun && !window.controllerRun?.rendered) {
+    renderer.render = onlyStaging;
+    fx.render = () => {};
+    lighting.envHold = true;
+  }
+  if (window.resources || window.pacedRun?.fixed) ctx.warmRides = true;
   const r = (v) => Math.round(v * 100) / 100;
   const v = (p) => p?.toArray()?.map(r);
   const pt = (obj) => new THREE.Box3().setFromObject(obj).getCenter(new THREE.Vector3());
@@ -47,6 +49,7 @@ export async function expedition() {
   ];
   const input = driver.input;
   const say = (s) => {
+    window.pacedRun?.checkpoint(s);
     if (window.observeSound) window.observeSound(s);
     console.log('PASS', s);
     log.push(s);
@@ -411,6 +414,7 @@ export async function expedition() {
   await tube('dome', true);
   await go(-1.6, 12.14);
   await use('generator-switch:1');
+  await survey('generator');
   await path([0, 6], [0, 0]);
   await tube('mountain');
   await ride('mountain', 'bottom');
@@ -492,7 +496,9 @@ export async function expedition() {
   await wheels(ctx.observatory.sky.target);
   if (controls) {
     let ticks = 0;
+    window.pacedRun?.nightBoundary();
     while ((clock.phase < 0.73 || clock.phase > 0.75) && ticks++ < 16000) await frames(1);
+    window.pacedRun?.nightBoundary();
     check(clock.phase >= 0.73 && clock.phase <= 0.75, 'night cycle');
     console.log('PASS waited for night without changing the time', ticks);
   } else {
@@ -561,7 +567,27 @@ export async function expedition() {
   await window.surveyTerminal(['ArrowDown', 'ArrowRight']);
   check(shell.sheet && shell.screen().rows[1].t.trim().startsWith('B2'), 'navigate to B2');
   await survey('sheet');
-  await window.surveyTerminal(['q']);
+  if (window.surveyCell) {
+    const visible = (address) => {
+      const cell = document.querySelector('#keypad.sheet .reverse[data-cell="' + address + '"]');
+      if (!cell) return false;
+      const bounds = cell.getBoundingClientRect();
+      const head = document.querySelector('.sheet-head').getBoundingClientRect();
+      const view = document.querySelector('#keypad .readout').getBoundingClientRect();
+      return bounds.top >= head.bottom - 1 && bounds.bottom <= view.bottom &&
+        bounds.left >= view.left && bounds.right <= view.right;
+    };
+    check(visible('B2'), 'workbook keyboard selection');
+    await window.surveyCell('D3');
+    check(visible('D3') && shell.screen().rows[1].t.trim().startsWith('D3'), 'tap a salary');
+    await window.surveyTerminal(['Scroll forward']);
+    check(visible('D19'), 'last workbook row below pinned headers');
+    await window.surveyTerminal(['Scroll back', 'ArrowDown', 'ArrowLeft']);
+    check(visible('C2'), 'return to first workbook row');
+    await window.surveyTerminal(null);
+    await frames(1);
+    check(document.querySelector('#keypad [aria-label="q"]').offsetWidth > 0, 'restored typing keys');
+  } else await window.surveyTerminal(['q']);
   check(!shell.sheet && ctx.bunker.terminal.active(), 'close workbook');
   say('Opened, navigated and closed the workbook');
   await window.surveyTerminal('cd /opt/survey/bin');
@@ -610,7 +636,8 @@ export async function expedition() {
   await walk(ctx.pedestal.buttonPos.clone().addScaledVector(gh.frame.out, -1.25));
   say('Crossed the falling staircase');
   await survey('pedestal');
-  check(
+  if (noWebAudio) check(!audio.ctx && !audio.unlocked, 'unexpected audio in a browser without Web Audio');
+  else check(
     audio.ctx?.state === 'running' && audio.ctx.currentTime > 0 && audio.master.gain.value > 0,
     'active audio before the final interaction'
   );

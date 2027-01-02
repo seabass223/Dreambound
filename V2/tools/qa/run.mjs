@@ -3,12 +3,19 @@
 // OFFLINE_DIR=dist-release also shuts the server before the second visit.
 // WALK=1 for the full continuous, input-driven route (no save replay).
 // CONTACTS=1 WALK=1 for actual Chromium touch contacts throughout.
+// Combine with PACED=1 to render three 60 Hz steps per control decision.
+// Contact dispatch time is included. Keep these runs out of FPS tables.
 // FRAMES=lift,lounge,terminal,storm optionally renders QA screenshots.
 // SIM_HZ=60 WALK=1 runs three game updates per navigation decision and
 // measures simulation time only. Keep screenshots and GPU measurements off.
+// PACED=1 WALK=1 renders each 1/60 s step on its own animation callback.
+// PACED=live WALK=1 leaves the game clock and adaptive rendering running.
+// EARLIER_V2=1 with EXPECTED_RELEASE compares an older online V2 build
+// which used arrow keys and Q on the touch workbook.
 import { beginGame, waitForGame, openBrowser, phone } from './browser.mjs';
 import { profileMemory } from './resources.js';
 import { timeSteps } from './stepTiming.js';
+import { paceWalk, savePacing } from './paceWalk.mjs';
 import { driveTouch } from './touchWalk.mjs';
 import { expedition } from './expedition.js';
 import { journey } from './journey.js';
@@ -17,7 +24,19 @@ import { decoded, cues } from './cues.mjs';
 import assert from 'node:assert/strict';
 
 const walk = process.env.WALK === '1' || process.argv.includes('--walk');
+// Playwright WebKit on Windows can lack the entire Web Audio API.
+// Test the game's silent fallback explicitly, never mask a blocked context.
+const noWebAudio = process.env.NO_WEB_AUDIO === '1';
+if (noWebAudio) assert.ok(walk, 'NO_WEB_AUDIO requires a full walk');
 const contacts = process.env.CONTACTS === '1';
+const live = process.env.PACED === 'live';
+const earlier = process.env.EARLIER_V2 === '1';
+if (earlier) assert.ok(live && process.env.EXPECTED_RELEASE && !process.env.OFFLINE && !process.env.OFFLINE_DIR,
+  'EARLIER_V2 requires a live online walk with an explicit baseline release');
+const paced = live || process.env.PACED === '1';
+if (paced)
+  assert.ok(walk && !(live && contacts) && !process.env.SIM_HZ && !process.env.FRAMES && !process.env.MEMORY,
+    'Use PACED with a full walk, no capture or memory probes, and fixed steps for CONTACTS');
 if (contacts)
   assert.ok(
     walk &&
@@ -34,7 +53,8 @@ if (process.env.SIM_HZ) {
 }
 const browser = await openBrowser();
 const mobile = process.env.MOBILE !== '0';
-const context = await browser.newContext(mobile ? phone : { viewport: { width: 1120, height: 630 } });
+const viewport = paced ? { width: 1920, height: 1080 } : { width: 1120, height: 630 };
+const context = await browser.newContext(mobile ? phone : { viewport });
 let origin = process.env.GAME_URL || 'http://localhost:5173/';
 const resume = !!process.env.RESUME;
 const problems = [];
@@ -59,7 +79,7 @@ const open = async () => {
   }
   page.on('console', (m) => {
     const line = m.text();
-    if (/PASS|^VRAM|^AUDIO |\[preload\]|^START |^INSTALL |Offline copy unavailable/.test(line)) console.log(line);
+    if (/PASS|^PACED |^VRAM|^AUDIO |\[preload\]|^START |^INSTALL |Offline copy unavailable/.test(line)) console.log(line);
     if (/WebGL.*(ERROR|INVALID)|Shader Error|GL_INVALID|GL_OUT_OF_MEMORY|CONTEXT_LOST/i.test(line))
       problems.push(line.slice(0, 260));
   });
@@ -75,8 +95,13 @@ const open = async () => {
   }, frames);
   await page.exposeFunction('survey', async (name, stats) => {
     console.log(name, stats);
+    // Fixed-step movement can finish the intro before the CSS fade.
+    if (name === 'bedroom') await page.locator('#veil').waitFor({ state: 'hidden' });
     await page.screenshot({ path: out + '/' + name + '.png', timeout: 180000 });
   });
+  if (walk && mobile && !earlier)
+    await page.exposeFunction('surveyCell', (address) =>
+      page.locator('#keypad.sheet [data-cell="' + address + '"]').tap({ timeout: 30000 }));
   if (walk)
     await page.exposeFunction('surveyTerminal', async (line) => {
       if (mobile) {
@@ -124,6 +149,20 @@ const open = async () => {
 };
 
 let page, site;
+async function verifyBuild() {
+  let id = await page.evaluate(() => window.preloadStats?.release);
+  if (earlier) {
+    // The original loader did not record the installed release in its
+    // timing report. Verify the isolated baseline server independently.
+    const response = await page.request.get(new URL('release.json', origin).href);
+    assert.ok(response.ok());
+    const served = String((await response.json()).version);
+    if (id != null) assert.equal(id, served);
+    id = served;
+  }
+  if (process.env.EXPECTED_RELEASE) assert.equal(id, process.env.EXPECTED_RELEASE, 'Unexpected game build');
+  if (id) console.log('Playing release', id, browser.browserType().name(), browser.version());
+}
 try {
   if (process.env.OFFLINE_DIR) {
     const { localSite } = await import('./localSite.js');
@@ -136,6 +175,7 @@ try {
     // The cache may finish while the opening scene is compiling. Verify
     // both first boot and offline boot, without interrupting a busy GPU.
     await waitForGame(page);
+    await verifyBuild();
     console.log(await page.locator('#install').innerText());
     await page.close();
     if (site) {
@@ -152,6 +192,7 @@ try {
     }
   }
   await waitForGame(page);
+  await verifyBuild();
   const stats = await page.evaluate(() => window.imageStats);
   if (stats) {
     console.log('Static model textures', stats);
@@ -166,10 +207,17 @@ try {
   ]);
   assert.deepEqual([buffers[0].left, buffers[0].top, buffers[0].width, buffers[0].height], [0, 0, width, height]);
   assert.equal(buffers[1], buffers[2]);
-  await beginGame(page, mobile, !resume);
+  // Give the title-screen preparation five seconds, like a player
+  // reading the controls before starting the long rendered walk.
+  if (paced) {
+    await page.waitForTimeout(5000);
+    await page.evaluate(paceWalk, live);
+  }
+  await beginGame(page, mobile, !resume && !live, noWebAudio);
   const touchReport = contacts && (await driveTouch(page));
   if (hz) await page.evaluate(timeSteps, hz);
-  const checks = walk ? await page.evaluate(expedition) : await page.evaluate(journey, resume ? 'save' : 'full');
+  const checks = walk ? await page.evaluate(expedition, noWebAudio) : await page.evaluate(journey, resume ? 'save' : 'full');
+  if (paced) await savePacing(page, out, browser.version(), mobile);
   if (contacts) await touchReport();
   if (hz) {
     const summary = await page.evaluate(() => window.stepSummary());
@@ -196,12 +244,13 @@ try {
     await page.close();
     page = await open();
     await waitForGame(page);
+    await verifyBuild();
     assert.equal(await page.locator('.begin').textContent(), 'Continue');
     assert.equal(await page.evaluate(() => localStorage.getItem('dreambound.save.v1')), stored);
     await beginGame(page, mobile, true);
     checks.push(...(await page.evaluate(journey, 'resume')));
   }
-  await decoded(page, 25000);
+  if (!noWebAudio) await decoded(page, 25000);
   if (walk && process.env.MEMORY) {
     const summary = await page.evaluate(() => ({ storage: window.resources().bytes, maps: window.imageStats }));
     console.log(summary);
@@ -209,13 +258,13 @@ try {
   }
   // The master fades three seconds before this intentional suspension.
   // A tap or tab return must not bring the mix back over the closing line.
-  await page.waitForFunction(
+  if (!noWebAudio) await page.waitForFunction(
     () =>
       audio.ctx?.state === 'suspended' &&
       document.querySelector('#sound-permission')?.hidden &&
       ctx.endingProps.credits.rolling
   );
-  const idle = await page.evaluate(() => {
+  const idle = await page.evaluate((silent) => {
     const original = fx.render;
     let renders = 0;
     fx.render = () => renders++;
@@ -224,14 +273,17 @@ try {
     } finally {
       fx.render = original;
     }
+    if (silent) return [renders, !!audio.ctx, !!document.querySelector('#sound-permission:not([hidden])')];
     return [renders, Object.keys(audio.field.buffers).length, Object.keys(audio.field.layers).length];
-  });
-  assert.deepEqual(idle, [0, cues.length, 3]);
+  }, noWebAudio);
+  assert.deepEqual(idle, noWebAudio ? [0, false, false] : [0, cues.length, 3]);
   console.log('PASS silent credits with no 3D draws in 120 steps and no unlock prompt');
   assert.deepEqual(problems, []);
-  console.log('PASS', checks.length, 'journey checkpoints, sound and render buffer sizes');
+  console.log('PASS', checks.length, 'journey checkpoints,', noWebAudio ? 'no Web Audio API (silent fallback)' : 'sound', 'and render buffer sizes');
 } catch (err) {
   console.error(err, problems);
+  if (paced && page)
+    await savePacing(page, out, browser.version(), mobile, true).catch(() => {});
   console.error(
     await page
       ?.evaluate(() => ({

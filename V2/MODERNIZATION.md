@@ -4,14 +4,13 @@ The V2 folder extends [Kyle Sebestyen’s Dreambound](https://github.com/seabass
 
 ## How the scene scales
 
-The underground renderer builds 218 cross sections from the original rock mesh. A camera looking down a tunnel can discard geometry behind a blind bend. The gate tests run only for the main camera. The generator uses the original switch and meter pivots, with new castings, handles, lenses and circuit-driven lighting. Run `node tools/qa/passage.mjs` and `node tools/qa/switchgearFit.mjs` for visibility and clearance checks.
-
+The underground renderer builds 218 cross sections from the original rock mesh. A camera looking down a tunnel can discard geometry behind a blind bend. The gate tests run only for the main camera. The generator uses the original switch and meter pivots, with new castings, handles, lenses and circuit-driven lighting. The pendant keeps its broad beam as it fades. Ambient mist remains when the last visible light goes out. Run `node tools/qa/passage.mjs` and `node tools/qa/switchgearFit.mjs` for visibility and clearance checks.
 
 - **Each island has a silhouette.** The camera selects terrain and prop detail by distance and field of view. Through the telescope, distant instruments and foliage recover detail. Opaque geometry uses simplified, vertex-coloured stand-ins. Moving parts and text have their own visibility rules.
-- **Foliage changes in stages.** Close pines carry tapered wood and curved sprays. Their side shoots drop away first, preserving the shape of the main branches. The next level retains a subset of the same endpoints. At long range, two views baked from the actual trees give each tree its silhouette. The mesh follows the outline of the foliage to avoid shading large transparent corners. Complementary coverage handles transitions. The sequoia estimates the thickness of the crown between each spray and the sun and shares its smaller crown with the shadow pass.
+- **Foliage changes in stages.** Close pines carry tapered wood and curved sprays. As the side shoots disappear, the middle tier keeps more lower branches and folds each spray around its midrib. The next tier rolls a subset of those branches around the same axes. The three tiers keep 105, 76 and 52 sprays respectively. At long range, two views baked from the actual trees give each tree its silhouette. The mesh follows the outline of the foliage to avoid shading large transparent corners. Complementary coverage handles transitions. The sequoia estimates the thickness of the crown between each spray and the sun and shares its smaller crown with the shadow pass.
 - **Walls and instruments share materials.** Within 60 metres, large opaque merged meshes can send a shorter index list to the camera. The renderer groups 96 neighbouring triangles at a time, tests their bounds and selects the shorter list only if at least 30% can be removed. A stationary view reuses its selection. Animated vertices remain eligible to draw. Mirror, shadow and primary views have separate visibility rules.
-
 - **Only visible terrain needs cloud relief.** The renderer tests groups of cloud triangles and banks of basalt columns against a conservative region inside each closed island. The open caps keep their full view. Camera tests inside the cabin also reject decorative plants hidden behind walls, independently of which plants cast shadows.
+- **The bunker door controls the view outside.** With the door shut, the renderer can omit distant buildings and plants when the doorway is completely outside the frame. A margin around the opening preserves daylight through the clearance. Turning towards it, rattling the lock or opening the door brings the exterior back. The door and lever use the existing metal maps and one draw. The concrete steps pick up cool light from the doorway and warm light from the room below.
 - **A sealed lift buys time for the next landing.** It keeps the car, its controls and lights, queues nearby shader and texture preparation and, on touch devices, releases previous local GPU maps. The world simulation, collision, decoded source data and saves stay live. The player can ride away again without a network request. This reduces graphics residency while keeping the initial download self-contained.
 - **The scene reacts to frame time.** At startup a phone or tablet uses at most 1.05 million pixels and 1.6× device pixel ratio. Desktop ceilings are 2.6 million and 2×. A sustained excess of frames over 20.8 ms reduces resolution and the gathering distance for small plants. The controller measures display intervals separately from the 50 ms limit on physics steps. One long frame has limited influence. Repeated intervals over 50 ms trigger a faster cut after one second of accumulated samples. Each interval contributes up to 125 ms. A stable run restores detail gradually.
 - **Sun and storm share one shadow map.** The renderer makes the refresh decision after the weather has moved the light. Under sustained load it reuses the existing depth map for longer. A clock jump, a metre of travel, a cut, a lightning strike and the first frame after the flash can all force an immediate refresh. At 60 updates per second the walking test recorded 20 map renders per second at 1024² and 30 at 2048² or 4096². In the reduced mode this fell to 12 and 15 respectively. The map keeps the resolution selected in Graphics.
@@ -23,6 +22,34 @@ The underground renderer builds 218 cross sections from the original rock mesh. 
 ![Light through the dome and the kitchen doorway, captured in the game](docs/cabin.png)
 
 *Sunset reaches the bedroom through the kitchen and the dome. The wall print, reflection and doorway are in the game.*
+
+### Trail and creek
+
+![Oak steps narrowing on the inside of a hairpin above the clouds](docs/hairpin.png)
+
+*The mountain path at eye level in build 1798857130791. The inside corners of the sleepers narrow so they clear the next step. The timber and the gravel each take one draw.*
+
+The trail follows the original surveyed heights, width, step spacing and collision ramp. At each step the renderer measures the clearance to the next and previous sleeper at both ends. It tapers 52 of the 133 sleepers and joins the gravel inside each board. A worn strip follows the tread, the last tufts of grass narrow beside the edging, and the foot of each board picks up soil colour. The pins, bevels and end grain fade with their size on screen. The distant geometry cache uses the same fitted surface.
+
+At the creek, the bank normal controls each small stone’s tilt and depth. A taller underside lets the larger stones reach the bed while preserving their exposed tops. The shader uses the creek level, mineral pattern and rain to change the colour and roughness. The same terrain texture that holds grass contact shadows also grounds the stones. Short flecks of foam follow the current past them.
+
+These changes apply ideas from [Procedural Worlds](https://github.com/proyecto26/procedural-island-skills/blob/main/skills/procedural-worlds/references/rendering.md) and [Procedural Ground Cover](https://github.com/seabass223/GameDevSkills/blob/main/skills/procedural-ground-cover/SKILL.md) to the existing meshes and maps. V2 keeps its WebGL renderer, authored paths and fixed seeds. See [Art and sound](ART.md#surface-scans) for the source textures and [hardware profiling](#hardware-profiling) for the repeatable test.
+
+### Preparing the next view
+
+The title covers one small draw of the waking or restored view. Three.js links nearby instance materials, the wake-up blur and the lift's combined antialiasing pass while the room prepares. The screen passes use the same vertex attributes and output targets as their first real frames. A different layout can trigger another shader compilation.
+
+**Continue** restores movement after 0.6 seconds. Loading a save therefore prepares the active levels of detail behind the player as well. The engine uploads their textures in batches and submits the geometry inside the same small drawing area. It restores the camera culling flags before play. Once the title starts to fade, the Begin button stops animating its hover shadow to avoid repainting the title over the first frames.
+
+When the driver supports parallel compilation, idle frames request nearby shaders and both sides of prop fades. At each landing the engine prioritises geometry facing the doors. It checks program readiness before a draw can block the moving car.
+
+Without `KHR_parallel_shader_compile`, the first uniform lookup can block the game until the driver finishes a whole queue of shaders. The title now shows **Preparing materials** as it links the scene, including depth materials and both sides of fades. It reads each new program's uniforms immediately and yields between batches. A context reset during this stage restarts the pass. This costs extra startup time on these browsers. Detailed geometry and large textures can still wait for the appropriate lift.
+
+Some shots can change the view much faster than the player walks. On the way to the observatory, the engine prepares the magnified sightline to the rocks. The bunker approach covers the terminal camera and the debris and sparks that only appear when the charges fire. The last lift queues the rain, lightning and meadow shaders before the descent. These requests leave the camera and the puzzle state alone.
+
+On touch, the observatory also gets a 1024 × 1024 copy of the tower colour atlas for the telescope. It comes from the same download as the full 2048 × 2048 labels. Looking away from the eyepiece restores the full map, and leaving the mountain releases the smaller GPU allocation. The signal lamps keep their own materials. A browser without bitmap resizing can use the full map throughout.
+
+On desktop, the loader decodes seventeen large textures ahead of time where `ImageBitmap` is available. On touch, the loader keeps compressed responses for ten full-size maps, including the generator lightmaps, lift interior and observatory papers. During startup and lift rides it decodes one temporary bitmap at a time. The upload restores the original image for later rides and graphics recovery. If the decoder fails, changes the image dimensions or takes over 16 frames or 250 ms, the queue can use the original directly. Canceling a ride releases the temporary bitmap, even if it finishes decoding later.
 
 ## Release inventory
 
@@ -52,15 +79,19 @@ To update only the inline installer in a tested release, edit `tools/release/lau
 
 The original `npm run deploy` still builds and uploads the conventional edition. For the offline edition, use the same storage configuration and add `--release`. The packed launcher uses relative URLs and supports a subdirectory. Use a stable HTTPS address ending in a slash. Changing the origin gives players a different local save store.
 
-After `npm run release` and `npm run verify:release`, run `npm run deploy -- --release --no-build --stage` to check the local copy. This requires no key. It preserves all 169 files byte for byte. The uploader verifies sizes, hashes, launcher version, worker references and the complete file list. It serves the packs without an HTTP content encoding and uses the actual media type for WebP atlases.
+After `npm run release` and `npm run verify:release`, run `npm run deploy -- --release --no-build --stage` to check the local copy. This requires no key. It preserves every file in the release byte for byte, including the inventory itself. The uploader verifies sizes, hashes, launcher version, worker references and the complete file list. It serves the packs without an HTTP content encoding and uses the actual media type for WebP atlases.
 
 For a configured account, `npm run deploy -- --release --no-build --dry-run` reads the existing listing and reports changes. Omitting `--dry-run` from that command writes to storage. The uploader sends assets first, then the launcher, then the update inventory. Keep `--no-build` to use the exact tested version. Compression flags apply only to conventional builds. Staging and upload ordering were checked locally with an in-memory storage fixture. No Azure site was changed.
 
 ## What was measured
 
-The performance tables below document earlier development builds. Timing and memory depend on the scene, device, graphics settings and build. For current measurements use the device check described below.
+See the [V2 playthrough and GPU report](docs/validation.md) for the current packed build, desktop measurements and remaining device checks.
 
-The test host had four CPU cores available to the processes, 16 GiB of memory and a software WebGL 2 adapter. Chromium reported ANGLE with SwiftShader. These measurements describe workload, correctness and behaviour under pressure. A hardware frame rate, thermal stability and an RTX 3060 frame budget remain unverified.
+### Earlier software-rendered builds
+
+The tables and playthrough accounts below describe the earlier builds. The [current measurements](docs/validation.md) use a hardware-backed desktop browser and identify the exact portable release.
+
+The earlier test host had four CPU cores available to the processes, 16 GiB of memory and a software WebGL 2 adapter. Chromium reported ANGLE with SwiftShader. These measurements describe workload, correctness and behaviour under pressure on that host.
 
 ### Startup and frame time
 
@@ -120,7 +151,7 @@ On Linux, 101 samples of the test browser's process tree during the disconnected
 
 ![The observatory against the distant dome, waterfall and power tower](docs/observatory.png)
 
-*The summit, captured from the packed game at 1440 × 810. The seventh frame used 172 draws. The camera submitted 499,098 triangles, shadows 129,008 and postprocessing 14.*
+*The summit, captured from packed build 1798857130791 at 1440 × 810. The seventh frame used 163 draws. The camera submitted 441,103 triangles, shadows 99,985 and postprocessing 13.*
 
 I built the original at `63a1a59` separately and recorded its default world and walking cases with its own harness. The renderer branch retained 9,414 values exactly across the two default world records. Eleven changed. Five identify the updated cliff fragment shaders, four cover the two bevelled paving meshes at the End, and two describe the new LOD entry for the mine blueprint. All 77 recorded feature connections were present.
 
@@ -165,6 +196,8 @@ One test found that WebKit could finish suspending audio after a quick return to
 
 Run these commands from the `V2/` folder.
 
+On Windows, the shared headless test launcher disables pointer lock inside its temporary browser contexts. This keeps automated clicks from recentering the desktop cursor. Verify mouse capture separately in interactive play. The shipped game retains the normal mouse controls.
+
 Use Node.js 24, a fresh checkout and a recent Chromium. The tests use Playwright. They pick up `/usr/bin/chromium` or a Playwright install. Set `CHROMIUM` for a different executable. For Playwright WebKit or Firefox, use `BROWSER=webkit` or `BROWSER=firefox` with an optional `WEBKIT` or `FIREFOX` path. Install the chosen browser and its system dependencies first. Firefox needs a desktop viewport, WebGL 2 and an audio output. If WebGL is unavailable in headless mode, use `HEADED=1` on a display that supports it. The examples use a POSIX shell.
 
 ```sh
@@ -174,6 +207,7 @@ npm test
 npm run test:routes
 node tools/regress/run.mjs --compare --variant 0
 node tools/regress/run.mjs --stages --jobs 2
+node tools/regress/run.mjs --determinism
 node tools/audio/check.mjs
 node tools/qa/audioBudget.mjs
 REPEATS=32 node tools/qa/lamps.mjs
@@ -195,15 +229,25 @@ Leave the preview server running. In a second terminal, run the browser checks o
 ```sh
 export GAME_URL=http://127.0.0.1:4173/
 OFFLINE=1 node tools/qa/startup.mjs
-MOBILE=0 WALK=1 FRAMES=bedroom,observatory,telescope,terminal,bridge,storm,pedestal node tools/qa/run.mjs
-MOBILE=1 WALK=1 OFFLINE=1 MEMORY=1 FRAMES=bedroom,tower,terminal,sheet,bridge,storm,pedestal node tools/qa/run.mjs
+MOBILE=0 WALK=1 FRAMES=bedroom,generator,observatory,telescope,terminal,bridge,storm,pedestal node tools/qa/run.mjs
+MOBILE=1 WALK=1 OFFLINE=1 MEMORY=1 FRAMES=bedroom,generator,tower,terminal,sheet,bridge,storm,pedestal node tools/qa/run.mjs
 MOBILE=1 WALK=1 OFFLINE_DIR=dist-release node tools/qa/run.mjs
 MOBILE=1 WALK=1 CONTACTS=1 node tools/qa/run.mjs
+MOBILE=1 WALK=1 CONTACTS=1 PACED=1 OFFLINE=1 OUT=tools/qa/out/contact-walk node tools/qa/run.mjs
 BROWSER=webkit MOBILE=1 WALK=1 FRAMES=bedroom,terminal,storm node tools/qa/run.mjs
 BROWSER=webkit MOBILE=1 WALK=1 SIM_HZ=60 node tools/qa/run.mjs
 BROWSER=firefox MOBILE=0 WALK=1 OFFLINE_DIR=dist-release node tools/qa/run.mjs
 MOBILE=0 WALK=1 SIM_HZ=120 node tools/qa/run.mjs
+MOBILE=0 WALK=1 PACED=live OUT=tools/qa/out/walk-desktop node tools/qa/run.mjs
+MOBILE=1 WALK=1 PACED=live OUT=tools/qa/out/walk-touch node tools/qa/run.mjs
+MOBILE=0 WALK=1 PACED=1 OUT=tools/qa/out/fixed-desktop node tools/qa/run.mjs
+MOBILE=1 WALK=1 PACED=1 OUT=tools/qa/out/fixed-touch node tools/qa/run.mjs
+MOBILE=0 EXPECTED_ATLAS=2048 OUT=tools/qa/out/eyepiece node tools/qa/eyepiece.mjs
+MOBILE=1 EXPECTED_ATLAS=1024 OUT=tools/qa/out/eyepiece-touch node tools/qa/eyepiece.mjs
+node tools/qa/workbook.mjs
+BROWSER=webkit node tools/qa/workbook.mjs
 node tools/qa/controller.mjs
+PACED=1 node tools/qa/controller.mjs
 OFFLINE=1 RESUME=1 node tools/qa/run.mjs
 node tools/qa/antialias.mjs
 MOBILE=1 OUT=tools/qa/out/shadows-mobile node tools/qa/shadowFrames.mjs
@@ -211,14 +255,44 @@ MOBILE=0 OUT=tools/qa/out/shadows-desktop node tools/qa/shadowFrames.mjs
 node tools/qa/phone.mjs
 node tools/qa/restore.mjs
 node tools/qa/windowFrames.mjs
+node tools/qa/bunkerViews.mjs
+MOBILE=1 OUT=tools/qa/out/bunker-touch node tools/qa/bunkerViews.mjs
+NIGHT=1 OUT=tools/qa/out/bunker-night node tools/qa/bunkerViews.mjs
+ANGLES=1 WIDTH=1920 HEIGHT=1080 OUT=tools/qa/out/bunker-hd node tools/qa/bunkerViews.mjs
+ANGLES=1 WIDTH=1365 HEIGHT=768 OUT=tools/qa/out/bunker-wide node tools/qa/bunkerViews.mjs
+ANGLES=1 MOBILE=1 WIDTH=740 HEIGHT=1184 OUT=tools/qa/out/bunker-portrait node tools/qa/bunkerViews.mjs
+ANGLES=1 NIGHT=1 WIDTH=1600 HEIGHT=900 OUT=tools/qa/out/bunker-dusk node tools/qa/bunkerViews.mjs
+BROWSER=webkit OUT=tools/qa/out/bunker-webkit node tools/qa/bunkerViews.mjs
+BROWSER=firefox OUT=tools/qa/out/bunker-firefox node tools/qa/bunkerViews.mjs
 node tools/qa/blockFrames.mjs
+PLANTS=1 OUT=tools/qa/out/plant-frames node tools/qa/blockFrames.mjs
 node tools/qa/observatory.mjs
 MOBILE=1 node tools/qa/transit.mjs
 MOBILE=0 HZ=60 OUT=tools/qa/out/transit-desktop node tools/qa/transit.mjs
+MOBILE=1 HZ=60 CYCLES=5 OUT=tools/qa/out/transit-repeat node tools/qa/transit.mjs
 WIDTH=960 HEIGHT=540 REPEAT=4 LIGHT=1 SHOTS=ravine,source,gorge,reeds node tools/qa/views.mjs
 ```
 
 `OFFLINE_DIR` starts a local HTTP server and checks that the first visit requested every path in the release. It closes all connections, stops the server, sets the browser offline and opens a new page. The page must report a verified offline inventory and an active worker. Only the expected failed check for a newer inventory is allowed while playing. Use `INSTALL_TRACE=1` for request and progress logs. `CONTACTS` uses Chromium's touch event protocol and requires the mobile viewport.
+
+When a Playwright build omits both Web Audio constructors, prefix a `WALK=1` command with `NO_WEB_AUDIO=1` to check the silent fallback. This mode fails if Web Audio is present. Keep the normal sound assertions on audio-capable builds.
+
+The live route and telescope test accept the same explicit silent mode. Their exports record Web Audio and parallel shader compilation support. Use `BROWSER=firefox` with the desktop route, or `BROWSER=webkit MOBILE=1` with the touch route, to compare browser behaviour.
+
+On a browser without parallel shader compilation, use `BROWSER=firefox DURING_LOAD=1 node tools/qa/restore.mjs` to test a real context loss after the material counter starts moving. It also tests the cabin and trail after startup. The ordinary `restore.mjs` checks those two places on either kind of driver.
+
+Run each paced walk by itself. Both wait five seconds at the title, render the whole journey, wait for night and check the closing line. Each writes `paced.json` with the release ID, frame intervals, checkpoint ranges, texture uploads and positions of slow frames. The timing covers the 3D portion through the cut to credits.
+
+- `PACED=live` uses the game clock, adaptive graphics and browser animation callbacks. The script steers at about 20 decisions per second. The game continues rendering through terminal input. The test measures the full frame interval even when the simulation caps its step at 50 ms.
+- `PACED=1` advances one 1/60 s step per animation callback. This keeps the drawing size fixed and records CPU time for each step. Commands and a slow renderer can stretch elapsed time beyond simulated time.
+
+For a live comparison against the older V2 workbook, serve that build alone on a different local origin. Set `EARLIER_V2=1` and `EXPECTED_RELEASE` to the value in its `release.json`. The driver checks the server ID, uses arrows and Q in the workbook and keeps the same route. The earlier game’s timing log can omit its own build ID, so retain the console log alongside `paced.json`. Leave `EARLIER_V2` unset for current releases to exercise direct cell selection and the pinned headings.
+
+The separate `eyepiece.mjs` test sets up two lift rides and places the player at the telescope in daylight. It measures the first magnified view, moves the gears to survey the other islands and exits. It saves the images after measurement. The shorter `workbook.mjs` test runs the shell and touch interface alone to check selection, rotation and keyboard handoff. The touch expedition uses the real in-game terminal.
+
+The bunker test compares every pixel with room culling off and on. It covers eight headings each from the relay, car, foot of the stairs, steps and landing. It also tries the lock from outside, operates the lever from inside, then repeats the five viewpoints with the door open. `ANGLES=1` adds 84 views at oblique angles to catch light leaking through the floor, ceiling and door frames. Set `CHECK_LINING=1` to require exactly one draw of the backing in the room and none outside the locked door.
+
+For a longer memory check, `CYCLES=5` takes all twelve lift trips five times without resetting the game. The test supplies power and the observatory coordinates so the landing queue prepares the camera relay. It renders boarding, travel, arrival and the open door on every trip. Inspect the byte and resource counts in `rides.json` at the same stop on successive circuits. The first circuit also saves pictures.
 
 The module-level fixtures use the development server. Start `npm run dev` and use another terminal.
 
@@ -227,8 +301,28 @@ export GAME_URL=http://127.0.0.1:5173/
 node tools/qa/mobile.mjs
 node tools/qa/field.mjs
 node tools/qa/footsteps.mjs
+node tools/qa/breaker.mjs
 node tools/qa/profiler.mjs
+node tools/qa/maps.mjs
+PACKED_DIR=dist-release node tools/qa/maps.mjs
+SPECIES=pine SKY=.478,.19 SIZE=448 OVERLAP=1 node tools/qa/crowns.mjs
+node tools/qa/shafts.mjs
+node tools/qa/brushFrames.mjs
+MOBILE=1 node tools/qa/brushFrames.mjs
+COMPARE=1 COVERAGE=1 WIDTH=480 HEIGHT=270 SPOKES=11 SHOTS=spoke3_1in node tools/qa/switchgear.mjs
+COMPARE=1 COVERAGE=1 WIDTH=1264 HEIGHT=711 MASKS=1 OUT=tools/qa/out/circuits node tools/qa/switchgear.mjs
+COMPARE=1 COVERAGE=1 WIDTH=1264 HEIGHT=711 SPOKES=11 OUT=tools/qa/out/tunnels node tools/qa/switchgear.mjs
 ```
+
+`PACKED_DIR` tests the desktop and touch decoders with the release bytes. It compares all four channels of each selected map after WebGL upload. The touch test also exercises late completion, cancellation, rejection, timeout, incorrect dimensions and an exception during upload.
+
+`node tools/qa/blockFrames.mjs` and its `PLANTS=1` variant check both the scene before postprocessing and the final screen. An unchanged WebKit view still varied on the thirteenth draw. After each camera cut the test holds simulation time fixed and alternates both algorithms for 24 settling draws. It then requires three consecutive identical renders for each algorithm independently, within twelve draws per algorithm. The two stable results must match exactly on the first comparison. The log records how many renders each reference took after settling.
+
+`brushFrames.mjs` checks the real grass and fern shaders with fixed wind. It reads the opaque depth before postprocessing and checks every pixel. Stepping through the plants must change depth. The plants must return to the original depth after the player leaves, and walking 2.3 m above the same spot must leave the image undisturbed. The test establishes the resting, recovered and elevated views independently, using six consecutive identical colour frames within 64 draws per view. Any change of depth while holding a pose fails immediately. The extra triangle used to read depth is excluded from the scene counts.
+
+`OVERLAP` in the separate crown test compares each pair of adjacent detail levels after scaling both alpha masks to the same size. It divides the sum of their per-pixel minima by the sum of their maxima. The three comparison sizes are 224, 112 and 74 pixels for a 448-pixel input.
+
+`COVERAGE` compares the opaque depth attachment with passage culling on and off. It repeats both colour and depth renders and checks the first differing depth sample against a ray through the original geometry. When the full scene writes a nearer value, the test bisects its indexed draws to identify a triangle that can write that value on its own. Repeated frames and depth must match exactly. The report includes browser version, dimensions and a flag for known software renderers.
 
 ### Original saves and paired screenshots
 
@@ -239,7 +333,7 @@ export ORIGINAL_URL=http://127.0.0.1:4180/
 export GAME_URL=http://127.0.0.1:4173/
 node tools/qa/legacy.mjs
 export WIDTH=1440 HEIGHT=810 FIXED_TIME=1 REPEAT=6
-export SHOTS=bed,trail,garden,hub,machinery,tower,mountain,study,reeds,river,redwood,gorge
+export SHOTS=bed,trail,garden,hub,machinery,tower,sleepers,hairpin,descent,mountain,study,reeds,shallows,river,redwood,gorge,hatch,stairwell
 OUT=tools/qa/out/current node tools/qa/views.mjs
 GAME_URL="$ORIGINAL_URL" OUT=tools/qa/out/original node tools/qa/views.mjs
 node tools/qa/gallery.mjs tools/qa/out/original tools/qa/out/current tools/qa/out/gallery
@@ -251,17 +345,74 @@ The save test uses a temporary browser profile and copies just `dreambound.save.
 
 The gallery works directly from its `index.html` after extraction. Each pair uses the same camera, field of view, size, sky time and number of frames. Each edition uses its own desktop graphics defaults. The seventh frame is copied from the canvas to a lossless PNG. The gallery also includes the camera settings and a CSV with the first and seventh frame counts. Its files stay outside the game download.
 
+For a second comparison, serve the V2 build from before the trail and creek changes on another port. Set `EARLIER_URL` to its game folder. Use `GALLERY_SET=editions` on the original gallery generation command above to include a link to the second gallery. The two V2 captures must use the same antialiasing mode and different release IDs.
+
+```sh
+export WIDTH=1440 HEIGHT=810 FIXED_TIME=1 PHASE=.43 REPEAT=8
+export SHOTS=sleepers,hairpin,descent,mineTrail,shallows,bankStone,whitewater,creekBend
+GAME_URL="$EARLIER_URL" OUT=tools/qa/out/earlier node tools/qa/views.mjs
+OUT=tools/qa/out/later node tools/qa/views.mjs
+GALLERY_SET=islands node tools/qa/gallery.mjs tools/qa/out/earlier tools/qa/out/later tools/qa/out/gallery/islands "$SHOTS"
+node tools/qa/checkGallery.mjs tools/qa/out/gallery/islands
+unset WIDTH HEIGHT FIXED_TIME PHASE REPEAT SHOTS
+```
+
 If a managed browser blocks local HTML files, serve the extracted gallery on localhost. For automated checks in that environment, prefix the last Node command with `GALLERY_FIXTURE=1`. This serves the exact gallery bytes to Playwright from memory and rejects requests outside its file list.
 
 ### Hardware profiling
+
+To isolate the new materials, compare the same seven short walks and pans on each V2 build. Run the following pair three times in fresh browsers, switching the order for the middle pair. Choose a different output directory for each run. Repeat with `MOBILE=1` for the touch profile. Use `LEGACY=1` only for a build from before the stone water levels were available.
+
+```sh
+GAME_URL="$EARLIER_URL" LEGACY=1 OUT=tools/qa/out/first-a node tools/qa/surfaces.mjs
+OUT=tools/qa/out/first-b node tools/qa/surfaces.mjs
+```
+
+Each camera gets 72 warmup frames. The next 256 run in eight batches with one synchronous pixel read per batch. The resulting milliseconds per frame describe warmed throughput. Run `node tools/qa/surfaceSummary.mjs` with the paths to the `surfaces.json` files from both builds, starting with the earlier one. The script checks the cameras and settings before averaging. The paced journeys below measure live scheduling and first visits.
+
+After timing, the test projects every bank and creek stone against the terrain, checks the water heights and counts the rocks breaking the surface. Run `node tools/qa/trailFit.mjs` to check the fitted steps, joints and grass along the mountain trail separately.
 
 To check a phone, tablet or desktop without a developer console, use `node tools/deploy/download.mjs ../Dreambound-play.zip`. Extract the archive and serve the directory containing `Play.txt`. With Python 3 installed, run `python3 -m http.server 8241 --bind 127.0.0.1` there and open [Device check](http://127.0.0.1:8241/Device/). To test on another device, host both `Device/` and `Dreambound/` side by side on HTTPS.
 
 The test uses the game's own animation loop, screen resolution and adaptive settings. Its six locations share their camera paths with the movie. The camera replaces player motion. Audio, saving and collision are off. Each scene gets at least 1.6 seconds to settle, then 6.4 seconds of motion. Intervals are measured between animation callbacks with a game frame. The FPS calculation divides total measured frames by total measured time. The 95th percentile is the nearest rank. Intervals include browser scheduling. Shaders can take longer on first use, so the report also records the slowest warmup interval separately. The test does not measure GPU completion or count physical screen presentations.
 
-Keep the tab visible and orientation fixed. Repeat after the device warms up. **Save readings** exports local JSON with individual intervals, draw calls, triangles, buffer size, foliage range and the state of reduced graphics effects. The report flags recognised software renderers without recording a graphics card name. An unrecognised or undisclosed renderer may still be software. Views with fewer than 20 samples get a warning about percentile accuracy.
+Keep the tab visible and orientation fixed. Repeat after the device warms up. **Save readings** exports local JSON with individual intervals, draw calls, triangles, buffer size, foliage range and the state of reduced graphics effects. The filename and report identify the build loaded in the game tab, including when a newer release is waiting for a restart. The report flags recognised software renderers without recording a graphics card name. An unrecognised or undisclosed renderer may still be software. Views with fewer than 20 samples get a warning about percentile accuracy.
 
 To test the page itself, run `DEVICE_URL=http://127.0.0.1:8241/Device/ node tools/qa/checkDevice.mjs` against the extracted copy. This checks the arithmetic with a simulated clock. Prefix the command with `REAL=1` to exercise the packed game.
+
+Run these checks separately with no other test browser drawing. The Device check saves `readings.json` and `warm.json` in the same browser session. The route in `live.mjs` starts a fresh game with sound and the profiler, powers the lines, walks on the trail, pans at six locations and rides all twelve directions. It jumps between starting positions, then lets the game drive each ride in real time. The export separates camera cuts, boarding, closing, riding and opening. GPU times average the rolling readings shown on the profiler.
+
+```sh
+DEVICE_URL=http://127.0.0.1:8241/Device/ WIDTH=1920 HEIGHT=1080 REAL=1 WARM=1 node tools/qa/checkDevice.mjs
+DEVICE_URL=http://127.0.0.1:8241/Device/ MOBILE=1 REAL=1 WARM=1 OUT=tools/qa/out/touch-device node tools/qa/checkDevice.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ node tools/qa/live.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=1 OUT=tools/qa/out/touch-live node tools/qa/live.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=1 MEMORY=1 OUT=tools/qa/out/touch-memory node tools/qa/live.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ node tools/qa/wake.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=1 OUT=tools/qa/out/touch-wake node tools/qa/wake.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ node tools/qa/resumeViews.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=1 OUT=tools/qa/out/touch-continue node tools/qa/resumeViews.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=0 WALK=1 PACED=live OUT=tools/qa/out/walk-desktop node tools/qa/run.mjs
+GAME_URL=http://127.0.0.1:8241/Dreambound/ MOBILE=1 WALK=1 PACED=live OUT=tools/qa/out/walk-touch node tools/qa/run.mjs
+```
+
+`MOBILE=1` uses Chromium's touch emulation at 740 × 380 CSS pixels with a device scale factor of two. It exercises the smaller texture budget on the host GPU. Use the Device page directly for phone measurements.
+
+For a timing reference, run `node tools/qa/cadence.mjs` and `MOBILE=1 node tools/qa/cadence.mjs` separately. Each opens a fresh browser with the corresponding viewport and WebGL buffer. It changes the clear colour once per animation callback, waits two seconds, then records a minute of intervals without game code. Use these readings to interpret the browser's cadence. Keep the game measurements unadjusted.
+
+`MEMORY=1` on `live.mjs` records the WebGL allocations at each phase boundary and the peak since launch. Measure timing separately with the tracker off. The byte counters cover texture storage including mipmaps, geometry buffers and renderbuffers. Driver overhead, the browser backbuffer and CPU copies are outside the estimate.
+
+For repeatable release comparisons, set `EXPECTED_RELEASE` to the version in the portable game's `release.json` when running `run.mjs`, `live.mjs`, `transit.mjs`, `eyepiece.mjs` or `checkDevice.mjs`. The check uses the build loaded by the page, including after an offline restart. The optional `EXPECTED_ATLAS` check is the width of the tower colour map in the eyepiece. On a browser that lacks bitmap resizing, expect 2048 on both controls.
+
+Run `node tools/qa/liveSummary.mjs tools/qa/out/live/profile.json tools/qa/out/touch-live/profile.json` to reproduce the route tables. The script validates every phase against its raw intervals and reports camera cuts and boarding separately from movement. You can also pass profiles from earlier runs on the same route.
+
+The wake-up test clicks **Begin dream** with the intro enabled. It records time to the first frame below 97% black and the return of movement, then samples another 1.5 seconds. Each run saves frame intervals in `wake.json`.
+
+`resumeViews.mjs` starts a fresh browser process for each of three small position fixtures, presses **Continue**, looks over both shoulders and walks forward. It records intervals through the fade and separately after movement unlocks. The `RESUME=1` journey checks the full manual save and reload.
+
+The longer `PACED=live` walk leaves the game clock, graphics budget and audio running from Begin to the end. The driver steers with game inputs, waits through the day and night cycle and operates the terminal with browser events. Its `paced.json` includes frame intervals through the 3D ending, per-checkpoint summaries and slow frames with their locations. Browser input, route planning and other test overhead can contribute to the times. The closing credits use the DOM and are checked separately. Use `PACED=1` for a controlled workload with one fixed 1/60 s simulation step per animation callback. The fixed run holds the graphics budget steady. Neither mode skips 3D draws to catch up.
+
+Run `node tools/qa/liveSummary.mjs tools/qa/out/walk-desktop/paced.json tools/qa/out/walk-touch/paced.json` to check the two complete journeys. The first row includes every frame. The play row excludes the first four intervals and the stationary wait for night. A separate table groups delays over 100 ms during play by the next checkpoint. This locates a delay between two milestones without assuming the next action caused it.
 
 For real play, turn on **Debug → Show profiler**. Let the initial shader work settle. Compare the frame rate, p95 display interval, scene submissions, pixel scale, vegetation range and GPU time where available. The display interval includes hitches longer than the game’s simulation time step. Disjoint GPU measurements are discarded. Test the same path after repeated elevator rides and again after the device has warmed up.
 
@@ -277,4 +428,4 @@ FULL=1 FPS=24 WIDTH=1280 HEIGHT=720 OUT=tools/qa/out/reel node tools/qa/reel.mjs
 node tools/qa/encode.mjs tools/qa/out/reel
 ```
 
-The camera follows six programmed paths. Game time advances in fixed steps and the game mixes the sound into a 48 kHz stereo buffer. The encoder combines 552 frames, applies end fades and adjusts gain. The 23-second movie is rendered offline. Its 24 fps playback rate is independent of interactive performance. The camera run used the first preview. The downloadable game uses the same renderer, scene assets, recordings and mix. It also has the audio scheduling, interruption and credits changes described above.
+The camera follows the six Device check paths and three closer views of the steps, descent and creek. Game time advances in fixed steps and the game mixes the sound into a 48 kHz stereo buffer. The encoder combines 792 frames, applies end fades and adjusts gain. The 33-second movie is rendered offline. Its 24 fps playback rate is independent of interactive performance. Use the build ID and “fixed-step” in the movie filename to keep it paired with the tested game.

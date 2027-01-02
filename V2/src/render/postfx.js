@@ -431,6 +431,30 @@ export function createPostFX(renderer, scene, camera) {
   let roll = 0, lastT = 0;
   const fx = {
     composer, bloom, dream, temporal,
+    // Three registers disposal callbacks per context. Drop the old
+    // attachments during loss, before a resize or the first depth pass
+    // can try to delete those handles on the restored context.
+    releaseTargets() {
+      for (const target of [composer.renderTarget1, composer.renderTarget2, ...bloom.targets]) target.dispose();
+      temporal.reset(true);
+      air.releaseTarget();
+    },
+    compileTransitions() {
+      // The wake-up blur splits FXAA from grading. A closed lift switches
+      // TAA to the fused pass. Link both paths in parallel with the room,
+      // using the same linear and screen targets as their actual draws.
+      const alternate = fx.aa === 'fxaa' || fx.aa === 'taa';
+      const screens = alternate ? [dream.material, film.material] : [dream.material];
+      // Match ShaderPass's position and UV attributes. Even unused
+      // normals would give Three a different program cache key.
+      const geometry = new THREE.PlaneGeometry().deleteAttribute('normal');
+      const link = (materials) => renderer.compileAsync(new THREE.Mesh(geometry, materials), camera);
+      const pending = [];
+      if (alternate) pending.push(link(fxaa.material));
+      renderer.setRenderTarget(null);
+      pending.push(link(screens));
+      return Promise.all(pending);
+    },
     setCaveLights(registry) { air.lamps=registry; },
     combineFilm:true, combineBloom:true,
     atmosphere: true, economical: false,

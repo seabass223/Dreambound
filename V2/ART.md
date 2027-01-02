@@ -55,6 +55,8 @@ The oak, leather and masonry in `public/pbr/joinery/` use the measured grain and
 
 The soft furnishings, bindings, houseplants and log cuts derive from the original Blender cabin. Raised seams and book covers share the surrounding materials. The original leaf triangles keep their world positions. The new UVs follow the midrib and the shader uses that coordinate for veins and variegation. Very local shadows are baked into vertex colours for objects without charts in the cabin lightmap.
 
+The mountain trail and creek reuse the oak, Ganges River Pebbles and Rock Face 03 scans. Placement and shading draw on [Procedural Worlds](https://github.com/proyecto26/procedural-island-skills/blob/main/skills/procedural-worlds/references/rendering.md), [Procedural Ground Cover](https://github.com/seabass223/GameDevSkills/blob/main/skills/procedural-ground-cover/SKILL.md) and [Realistic Scene Polish](https://github.com/seabass223/GameDevSkills/blob/main/skills/realistic-scene-polish/SKILL.md). Dreambound generates the tapered steps, worn tread, iron pins, grass clearance and wet stone surfaces from the existing paths, banks and water levels. The implementation is local to the game and uses no assets or engine code from the guides.
+
 ## Woodland meshes
 
 These [Poly Haven CC0](https://polyhaven.com/license) assets were reduced with meshoptimizer and combined into `public/models/woodland.glb`. Material layers are in `public/pbr/woodland/`.

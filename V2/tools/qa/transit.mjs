@@ -11,8 +11,10 @@ const root = process.env.GAME_URL || 'http://localhost:5173/';
 const out = process.env.OUT || 'tools/qa/out/transit';
 const mobile = process.env.MOBILE !== '0';
 const hz = Number(process.env.HZ || 20);
+const cycles = Number(process.env.CYCLES || 1);
 const render = process.env.PAINT !== '0';
 assert.ok(Number.isInteger(hz) && hz >= 20 && hz <= 240);
+assert.ok(Number.isSafeInteger(cycles) && cycles > 0);
 const browser = await openBrowser();
 const faults = [];
 try {
@@ -38,7 +40,7 @@ try {
     await writeFile(out + '/' + name + '.png', bytes);
   });
   const data = await page.evaluate(
-    async ({ hz, render }) => {
+    async ({ hz, render, cycles }) => {
       capture.begin({ width: 640, height: 360 });
       const gl = renderer.getContext(),
         T = THREE;
@@ -46,9 +48,20 @@ try {
       ctx.warmRides = true;
       ctx.state.switches.fill(true);
       for (const id of Object.keys(ctx.power)) ctx.power[id] = true;
+      // The coordinates enable advance preparation of the terminal's
+      // remote feed. Include it on every lap of a residency test.
+      if (cycles > 1) ctx.observatory.st.coords = true;
       const fail = (value, detail) => {
         if (!value) throw Error(window.hitchLabel + ' ' + detail);
       };
+      // Preparing a fade must reuse the carving texture. Serializing the
+      // entire atlas during Material.clone used to freeze this departure.
+      for (const glyph of ctx.glyphs) {
+        const base = glyph.material.userData.lodBase || glyph.material;
+        const texture = base.userData.carve;
+        fail(texture?.isTexture, 'missing carving ' + glyph.name);
+        texture.toJSON = () => { throw Error('Serialized carving on ' + glyph.name); };
+      }
       // Group allocations by the authored buffer, including uploads
       // in projectObject before there is a material or a draw name.
       const owners = new WeakMap(),
@@ -94,14 +107,14 @@ try {
       };
       const initialMask = camera.layers.mask;
       const w = window;
+      let lap = 1;
       const startImage = async (phase) => {
         step(phase, true);
         fail(renderer.info.render.triangles > 1000, 'empty picture');
         fail(gl.getError() === gl.NO_ERROR, 'WebGL error');
         const { calls, triangles } = renderer.info.render;
-        const data = renderer.domElement.toDataURL().split(',')[1];
         fail(!gl.isContextLost(), 'context lost');
-        await w.still(phase, data);
+        if (lap === 1) await w.still(phase, renderer.domElement.toDataURL().split(',')[1]);
         return { calls, triangles };
       };
       const rows = [];
@@ -128,7 +141,14 @@ try {
       };
       const oldInit = renderer.initTexture;
       renderer.initTexture = function (t, ...args) {
-        record('texture', t.image?.src?.split('/').pop()?.slice(-48) || t.name || t.type);
+        const image = t.image;
+        const file = image?.src?.startsWith('blob:') ? undefined : image?.src?.split('/').pop()?.slice(-48);
+        record('texture', {
+          name: file || t.name,
+          source: image?.constructor.name,
+          width: image?.width,
+          height: image?.height,
+        });
         return oldInit.call(this, t, ...args);
       };
       const ride = async (id, from, to) => {
@@ -146,6 +166,7 @@ try {
         for (let k = 0; k < hz * 2; k++) step(name + '-boarding');
         fail(a.open === 1, 'closed boarding door');
         const row = {
+          lap,
           name,
           from: a.def.zone,
           to: b.def.zone,
@@ -209,8 +230,9 @@ try {
         while (b.open < 1 && ++k < hz * 3) step(name + '-opening');
         fail(b.open === 1 && !b.door.enabled && !el.busy, 'could not leave car');
         if (render) row.frames.open = await startImage(name + '-open');
-        const { tex, buffers, peak } = w.resources().bytes;
-        Object.assign(row, { tex, buffers, peak });
+        const { tex, buffers, samples, peak } = w.resources().bytes;
+        Object.assign(row, { tex, buffers, samples, peak, resident: tex + buffers + samples,
+          ...renderer.info.memory, programs: renderer.info.programs.length });
         console.log(
           'RIDE ' +
             name +
@@ -224,7 +246,7 @@ try {
         );
         rows.push(row);
       };
-      for (const [id, path] of [
+      const circuit = [
         ['dome', ['top', 'bottom']],
         ['mountain', ['bottom', 'top', 'bottom']],
         ['tower', ['bottom', 'lounge']],
@@ -232,12 +254,16 @@ try {
         ['tower', ['lounge', 'bottom', 'top', 'bottom']],
         ['rocks', ['bottom', 'top', 'bottom']],
         ['dome', ['bottom', 'top']],
-      ]) {
-        for (let i = 1; i < path.length; i++) await ride(id, path[i - 1], path[i]);
+      ];
+      for (; lap <= cycles; lap++) {
+        for (const [id, path] of circuit)
+          for (let i = 1; i < path.length; i++) await ride(id, path[i - 1], path[i]);
       }
       const r = hitchReport();
       fail(gl.getError() === gl.NO_ERROR, 'WebGL error on return');
       return {
+        release: window.preloadStats.release,
+        cycles,
         hz,
         render,
         rows,
@@ -248,11 +274,19 @@ try {
         peak: w.resources().bytes.peak,
       };
     },
-    { hz, render }
+    { hz, render, cycles }
   );
   await writeFile(out + '/rides.json', JSON.stringify(data, null, 2));
-  assert.equal(data.rows.length, 12);
-  assert.equal(new Set(data.rows.map((r) => r.name)).size, 12);
+  if (process.env.EXPECTED_RELEASE) assert.equal(data.release, process.env.EXPECTED_RELEASE);
+  assert.equal(data.rows.length, 12 * cycles);
+  for (let lap = 1; lap <= cycles; lap++) {
+    const rides = data.rows.filter(r => r.lap === lap);
+    assert.equal(new Set(rides.map(r => r.name)).size, 12);
+    const { resident, peak, textures, geometries, programs } = rides.at(-1);
+    const evicted = rides.reduce((n, r) => n + r.evicted, 0);
+    if (mobile) assert.ok(evicted > 0, 'Textures should be evicted on every circuit');
+    console.log('Circuit', lap, { resident, peak, textures, geometries, programs, evicted });
+  }
   const transfers = data.rows.flatMap((r) => r.staging);
   assert.ok(
     transfers.some((r) => r.op === 'compile') &&

@@ -46,13 +46,15 @@ function present(result) {
     result.viewport.join(' × ') +
     ' CSS pixels. The slowest measured interval lasted ' +
     stats.slowestMs.toFixed(1) +
-    ' ms.';
+    ' ms.' +
+    (result.release ? ' Build ' + result.release + '.' : '');
   byId('report').hidden = false;
   byId('intro').hidden = true;
   run.textContent = 'Run again';
   if (download) URL.revokeObjectURL(download);
   download = URL.createObjectURL(new Blob([JSON.stringify(result)], { type: 'application/json' }));
   save.href = download;
+  save.download = result.release ? 'Dreambound-device-' + result.release + '.json' : 'Dreambound-device.json';
   save.hidden = false;
   closeTest();
 }
@@ -63,6 +65,7 @@ function drive(session, game) {
   const gl = renderer.getContext();
   const output = {
     format: 1,
+    release: game.preloadStats.release,
     mode: 'Dreambound live adaptive camera test, no sound or player collision',
     viewport: [game.innerWidth, game.innerHeight],
     devicePixelRatio: game.devicePixelRatio,

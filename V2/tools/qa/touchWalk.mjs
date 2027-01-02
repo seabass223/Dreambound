@@ -81,6 +81,10 @@ function setupTouches() {
   }
   window.touchReport = () => ({ ...count, down: down.size, scale: visualViewport.scale });
   const queue = [];
+  // Wait for the browser to deliver the whole gesture before advancing
+  // the clock. A fixed-step journey also draws all three substeps. The
+  // game would keep moving during event dispatch under a live clock.
+  const clockDriver = window.pacedRun ?? capture;
   function send(type, id, x, y) {
     if (!(x > 0 && x < innerWidth && y > 0 && y < innerHeight))
       throw Error('Out-of-screen touch ' + [type, id, x, y]);
@@ -145,8 +149,8 @@ function setupTouches() {
         send('touchEnd', 23, x + dx / n, y + dy / n);
       }
     }
-    if (queue.length) return window.touchContacts(queue.splice(0)).then(() => capture.step(dt));
-    capture.step(dt);
+    if (queue.length) return window.touchContacts(queue.splice(0)).then(() => clockDriver.step(dt));
+    return clockDriver.step(dt);
   }
   window.touchRun = { step, input };
 }

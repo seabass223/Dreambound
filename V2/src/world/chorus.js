@@ -309,5 +309,8 @@ export function chorus(ctx, sites, emitter, height, quiet = false) {
       ctx.player?.mode === 'walk' && ctx.player.zone === 'surface' && !ctx.riding && ctx.player.onGround;
     update(t, audio?.ctx ? audio.now() : t, near ? ctx.player.feet : null);
   });
-  return { animals, sites, update, emitter, pads, fine, low };
+  // A single pair warms every site. The actors and banks stay hidden
+  // until the first wildlife update, even when restoring beside them.
+  const warmMeshes = animals.length ? [pads, animals[0].mesh, animals[0].margin] : [pads];
+  return { animals, sites, update, emitter, pads, fine, low, warmMeshes };
 }

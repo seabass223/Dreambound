@@ -72,8 +72,9 @@ export function createTransit(ctx, lighting, sky) {
     }
   };
   return {
+    prime: landing.prime,
+    releaseMaps: resetMaps,
     reset() {
-      resetMaps();
       landing.reset();
       if (destination) landing.schedule(destination, areaByEnd.get(destination));
     },
@@ -108,8 +109,7 @@ export function createTransit(ctx, lighting, sky) {
       }
       return true;
     },
-    after() {
-      if (ctx.riding) landing.step();
-    },
+    inspect: landing.inspect,
+    after: landing.step,
   };
 }

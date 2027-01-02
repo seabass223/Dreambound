@@ -1,6 +1,6 @@
 # Dreambound V2 handoff
 
-Continue the existing remaster in **`V2/` on `main`**. The original game lives at the repository root. Keep it intact. The last game commit at handoff was [844d89d](https://github.com/seabass223/Dreambound/commit/844d89de260bbde0377c74cba51da45b0b0242da). Check GitHub for later changes before editing. Start from the repository, since temporary previews, local captures and scratch files from the previous chat may be unavailable.
+Continue the existing remaster in **`V2/` on `main`**. The original game lives at the repository root. Keep it intact. Check GitHub for later changes before editing. Start from the repository, since temporary previews, local captures and scratch files from the previous chat may be unavailable.
 
 ## What the creator asked for
 
@@ -32,24 +32,28 @@ Use both linked Three.js resources and the creator’s **mobile-game-development
 
 Read [README.md](README.md) for controls and setup, [MODERNIZATION.md](MODERNIZATION.md) for test procedures and historical measurements, and [ART.md](ART.md) for provenance. [Agent-README.md](Agent-README.md) contains spoilers and details of the original systems. Check current source when those notes differ.
 
-## Evidence and remaining gaps
+## Latest local build
 
-| Build | What the previous chat verified |
-| --- | --- |
-| Committed game at 844d89d | Clean dependency installation, `npm test`, 2,385 passing route cases, release build and integrity verification. The offline inventory contained 190 files and 116,013,838 bytes. The release verifier checked 18 models and 145 images. |
-| Final cave work | 799,520 first-surface hits across 883 camera positions passed the visibility check. All 64 pilot readings across 16 switch combinations passed. The new breaker mix passed Chromium, WebKit and Firefox at 44.1 and 48 kHz. |
-| Earlier remaster builds | Automated journeys reached the ending on Chromium desktop, Chromium touch, WebKit touch and Firefox. Separate checks covered offline resume, controller input, context recovery and migration of an original save. Later changes included clouds, vegetation, cliffs, tunnel rendering, generator details and sound. Repeat the full journeys on the current commit. |
+The [playthrough and performance report](docs/validation.md) and [measurements](docs/measurements.json) cover local build `1798857130791` on top of [9d565d8](https://github.com/seabass223/Dreambound/commit/9d565d8a1c4a024f85cefe219e4f335f88d40d6c). Follow [Run locally](README.md#run-locally) to try V2. The [33-second fixed-step preview](https://github.com/seabass223/Dreambound/blob/v2-preview-1798857130791/V2/docs/Dreambound-V2-preview.mp4) lives on a separate branch. The original published game is still in place.
 
-**Hardware performance is still unknown.** The cloud renderer used software graphics. Emulated phones, fixed-step footage and triangle counts cannot establish real-device FPS. Historical numbers in the documentation include earlier builds. The original published game was left in place.
+This pass used both linked Three.js resources. The named `mobile-game-development` skill was unavailable, so the touch work used the creator’s [fullscreen web games guide](https://github.com/seabass223/GameDevSkills/blob/main/skills/fullscreen-web-games/SKILL.md) and the game's input and layout tests.
 
-## Remaining work in priority order
+The mountain trail has fitted timber steps, worn gravel and grass along the edges. Stones on the creek bank follow the slope and pick up a wet line at the water's surface. See [the trail and creek study](docs/validation.md#trail-and-creek-study) for the ideas taken from the creator's GameDevSkills collection and the before-and-after timings. Keep the existing island layout, game clock, routes, manual saves and ending. The current renderer still uses Three.js 0.186 and WebGL 2.
 
-1. **Run the packed game through the ending again.** Use the commands below. Check manual play as well, especially clues, switch states, lift return journeys, telescope and terminal controls, the final descent and credits. Test a fresh start, late save, reload, offline cold launch and update from the previous release. Keep the save origin stable. Record the exact commit, browser and failing checkpoint for any regression.
-2. **Measure sustained frame time on hardware.** Use [Hardware profiling](MODERNIZATION.md#hardware-profiling) on a desktop GPU and available iOS and Android devices. Save the six-scene Device check JSON cold and after warmup. In real play, use **Debug → Show profiler** through dense trees, the creek, cabin mirror, observatory, generator and repeated rides. Record p95 frame interval, worst hitch, resolution, foliage range, draw calls and GPU time where supported. Check thermal slowdown, memory pressure, background resume, rotation, safe areas, touch and controller handoff. If hardware is unavailable, leave that limitation explicit.
-3. **Resolve the remaining Chromium comparison.** In the final 14-view spot check, one colour channel differed by 2 out of 255 in `spoke3_1in`. Repeat renders with culling unchanged also showed small variations in earlier tests. WebKit matched all 49 generator and doorway views. Reproduce with the development server below. Compare repeated identical frames and depth or flat-colour coverage before changing `src/render/passage.js` or loosening assertions. No missing visible surface was found in the ray tests.
-4. **Polish and profile cave illumination.** In `src/render/lampMist.js`, the pendant’s shape currently depends on faded intensity. Keep fixture type stable as it fades. In `src/render/airLight.js`, check for a haze jump when the last visible lamp goes out. Profile the full-resolution fog calculation. If costly, test early rejection or reuse the half-resolution light-shaft target underground. Compare bright and dark corridors, foreground edges, all switch combinations and elevator transitions before retaining an optimization.
-5. **Follow the measurements outdoors and at startup.** Profile `averageColor` and `atlasSampler` in `src/render/lod.js` on a cold launch. Average colours already use a WeakMap. Check whether deferring atlas readback until a surviving vertex needs AO saves time. Review wind, tree silhouettes, LOD transitions, cloud motion, water shimmer, rock seams and shadow stability while walking and through the scope. Compare the same cameras and settings before and after edits. Preserve distant clues and collision.
-6. **Refresh release evidence after changes.** Rebuild and verify the portable package. Recheck upgrades, saves and the ending. Replace stale benchmark tables, screenshots and footage only with captures from the identified build. Label fixed-step video clearly. Keep source changes under `V2/` and keep generated release folders out of Git. Publishing over the original site is a separate decision.
+The title prepares the first turn after Continue, including geometry behind the player. Lift rides prepare the next landing, telescope, terminal camera and storm. The bunker has a new door finish and interior lighting with a backing to prevent light leaks. Cave pendants keep their shape as they fade, mist remains after the last lamp goes dark and distant pines retain more of the crown. The survey workbook supports touch selection, pinned headings and rotation.
+
+All 13 fully rendered automated journeys reached the closing line. Seven used live timing, four used fixed steps, and two checked touchscreen and controller input at fixed steps.
+
+In four live Chrome walks on an RTX 3060, desktop and touch emulation averaged 56.38–56.85 fps. During play, excluding the opening four intervals and the wait for night, both layouts went from 42 intervals over 100 ms on the baseline walk to two on the first run and zero on the repeat. The longest remaining pause during play in Chrome was 174 ms. On three shorter repeat routes per layout, long intervals during motion fell from 50 to zero on desktop and from 30 to zero on touch.
+
+Allow for the costs of that preparation. The shorter route's estimated peak WebGL allocation rose by 24 MB on desktop and 21 MB on touch. Firefox on this PC lacks the parallel shader compilation extension and spends 73–74 seconds reaching the title. In Device check, jumping straight to the summit bypasses the lifts and can still take 5.3 seconds. Windows Playwright WebKit ran without Web Audio. Check mobile hardware separately.
+
+## Remaining priorities
+
+1. **Play on physical devices.** Repeat the [hardware checks](MODERNIZATION.md#hardware-profiling) on iOS and Android with a cold browser and again after sustained play. Include pressure on storage and memory, thermal slowdown, background resume, rotation, safe areas, touch and controller handoff. Save the Device JSON and note the exact build, hardware and browser.
+2. **Check the complete route by hand.** Include clue readability, switch states, lift return journeys, telescope and terminal controls, the final descent and credits. Exercise a physical controller and mouse capture. Unattended Windows tests run without pointer lock. Check manual saving, a disconnected cold start and an update on the same origin. Record any failure and its checkpoint.
+3. **Keep the cave comparison strict.** The hardware and software results differ. Use `COVERAGE=1` with `COMPARE=1` for repeated colour frames, packed depth and a ray through the differing pixel. The test can isolate the triangle that wrote a nearer depth in the full scene. Recheck the software renderer when the browser or graphics stack changes. Preserve the original regression baselines.
+4. **Profile before further changes.** Compare the same cameras, detail settings, GPU and time of day, especially slow first-use frames and distant clues. After edits, repeat the route and packed journeys, verify the portable build and refresh evidence against its build ID. Label fixed-step footage. Keep changes under `V2/` and generated release folders out of Git. Publishing remains a separate decision.
 
 ## Start here
 
@@ -84,8 +88,8 @@ export GAME_URL=http://localhost:5173/
 node tools/qa/passage.mjs
 node tools/qa/switchgearFit.mjs
 node tools/qa/breaker.mjs
-COMPARE=1 SPOKES=11 WIDTH=480 HEIGHT=270 SHOTS=spoke3_0in,spoke0_0in,spoke1_0in,spoke2_0in,spoke3_1in,spoke0_1in,across,vault,halls,dark,shade,entrance,lit,wide node tools/qa/switchgear.mjs
-BROWSER=webkit MASKS=1 COMPARE=1 WIDTH=1264 HEIGHT=711 node tools/qa/switchgear.mjs
+COVERAGE=1 COMPARE=1 SPOKES=11 WIDTH=480 HEIGHT=270 SHOTS=spoke3_0in,spoke0_0in,spoke1_0in,spoke2_0in,spoke3_1in,spoke0_1in,across,vault,halls,dark,shade,entrance,lit,wide node tools/qa/switchgear.mjs
+BROWSER=webkit MASKS=1 COVERAGE=1 COMPARE=1 WIDTH=1264 HEIGHT=711 node tools/qa/switchgear.mjs
 ```
 
-See [Reproduce the checks](MODERNIZATION.md#reproduce-the-checks) for additional browser, save, update, audio and regression commands. Keep the original regression baselines until any difference is understood. The most useful next deliverable is a current-build playthrough report paired with hardware frame-time measurements and fixes for the largest observed problems.
+See [Reproduce the checks](MODERNIZATION.md#reproduce-the-checks) for additional browser, save, update, audio and regression commands. On a WebKit build without a Web Audio API, use `NO_WEB_AUDIO=1` for a separate silent playthrough. The standard walk still requires working audio.

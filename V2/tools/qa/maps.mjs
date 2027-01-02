@@ -4,6 +4,7 @@
 // rather than comparing source image files.
 import { openBrowser } from './browser.mjs';
 import assert from 'node:assert/strict';
+import { basename, join } from 'node:path';
 
 const root = process.env.GAME_URL || 'http://127.0.0.1:5173/';
 const browser = await openBrowser();
@@ -55,7 +56,170 @@ try {
   await page.route('**/maps.html', (r) =>
     r.fulfill({ contentType: 'text/html', body: '<!doctype html><body></body>' })
   );
+  // Keep imports on the dev origin and optionally feed the two decoders
+  // the PNGs from a portable release, including its packed lightmaps.
+  if (process.env.PACKED_DIR) {
+    await page.route('**/models/*.png', (route) => {
+      const file = basename(new URL(route.request().url()).pathname);
+      return route.fulfill({ path: join(process.env.PACKED_DIR, 'models', file) });
+    });
+    await page.route('**/pbr/survey.webp', (route) =>
+      route.fulfill({ path: join(process.env.PACKED_DIR, 'pbr/survey.webp') })
+    );
+  }
   await page.goto(new URL('maps.html', root).href, { timeout: 150000 });
+  // An ImageBitmap ignores WebGL's flip and premultiply flags. Check all
+  // four source channels, including packed light and material data.
+  const sources = await page.evaluate(async () => {
+    const { ModelMapLoader, SurfaceMapLoader, configureModelMaps, mapUpload, telescopeMap, ownsMap, stageMaps } =
+      await import('/src/render/modelMaps.js');
+    const T = await import('/node_modules/three/build/three.module.js');
+    const fast = new ModelMapLoader(), standard = new T.TextureLoader();
+    const survey = new SurfaceMapLoader().setPath('/pbr/');
+    const load = async (name) => {
+      const papers = name === 'survey';
+      const url = papers ? '/pbr/survey.webp' : '/models/' + name + '.png';
+      const ref = await standard.loadAsync(url);
+      const t = papers ? await survey.loadAsync('survey.webp') : await fast.loadAsync(url);
+      return { ref, t };
+    };
+    const gl = document.createElement('canvas').getContext('webgl2');
+    const texture = gl.createTexture();
+    gl.bindTexture(gl.TEXTURE_2D, texture);
+    gl.bindFramebuffer(gl.FRAMEBUFFER, gl.createFramebuffer());
+    gl.pixelStorei(gl.UNPACK_COLORSPACE_CONVERSION_WEBGL, gl.NONE);
+    function pixels(image) {
+      const { width, height } = image;
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, image);
+      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0);
+      const data = new Uint8Array(width * height * 4);
+      gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
+      if (gl.getError() !== gl.NO_ERROR) throw Error('Texture readback failed');
+      return data;
+    }
+    function differences(ref, image, name) {
+      const a = pixels(ref), b = pixels(image);
+      if (image.width !== ref.width || a.length !== b.length) throw Error('Size mismatch ' + name);
+      let changed = 0;
+      for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) changed++;
+      return { source: image.constructor.name, changed };
+    }
+    const desktop = {}, touch = {};
+    for (const name of [
+      'cave_lm0', 'cave_lm1', 'elevator_ext_albedo', 'elevator_int_albedo', 'shed_atlas', 'observatory_ao',
+      'mine_ao', 'lounge_lm', 'lounge_map', 'lounge_rug', 'lounge_prints',
+      'tower_kit_albedo', 'bunker_lm', 'bunker_decal', 'bunker_floor', 'bunker_floor_rough', 'survey',
+    ]) {
+      const { ref, t } = await load(name);
+      desktop[name] = differences(ref.image, t.image, name);
+      t.image.close?.();
+    }
+    // Compare the temporary source during submission, before its backing
+    // store is released. The restored source must survive another upload.
+    configureModelMaps(true);
+    let example, atlas;
+    for (const name of [
+      'cave_lm0', 'cave_lm1', 'elevator_int_albedo', 'lounge_lm', 'lounge_map', 'lounge_prints',
+      'tower_kit_albedo', 'bunker_lm', 'bunker_decal', 'survey',
+    ]) {
+      const { ref, t } = await load(name);
+      const original = t.image, version = t.version;
+      t.flipY = false;
+      if (name === 'tower_kit_albedo') {
+        t.colorSpace = T.SRGBColorSpace;
+        t.anisotropy = 8;
+        const view = await telescopeMap(t);
+        if (view) {
+          if (view.image.width !== 1024 || view.image.height !== 1024 || view.colorSpace !== t.colorSpace ||
+              view.flipY || view.anisotropy !== 8 || ownsMap(view, 'tower') || !ownsMap(view, 'mountain') ||
+              ownsMap(t, 'mountain') || original.width !== 2048) throw Error('Unexpected telescope map');
+          const queue = [];
+          stageMaps('mountain', new Set(), queue);
+          if (!queue.includes(view) || queue.includes(t)) throw Error('Wrong mountain upload');
+          let released = false;
+          view.addEventListener('dispose', () => { released = true; });
+          view.onUpdate(view);
+          stageMaps('cave', new Set(), []);
+          if (!released || !view.image.width) throw Error('Telescope map could not be restored');
+          atlas = [original.width, view.image.width];
+        }
+      }
+      let submitted;
+      const upload = mapUpload({
+        initTexture(map) {
+          submitted = map.image;
+          touch[name] = differences(ref.image, map.image, name);
+        },
+      });
+      while (!upload.step(t)) await new Promise(requestAnimationFrame);
+      if (t.image !== original || t.version !== version || !original.width) throw Error('Lost source ' + name);
+      if (submitted !== original) {
+        if (submitted.width) throw Error('Leaked bitmap ' + name);
+        example = t;
+      }
+    }
+    if (example) {
+      // Drive the asynchronous paths without depending on decoder speed.
+      const t = example, image = t.image, native = window.createImageBitmap;
+      const sent = [];
+      let deliver, fail = false;
+      const queue = mapUpload({
+        initTexture(map) {
+          sent.push(map.image);
+          if (fail) throw Error('Upload failure');
+        },
+      });
+      const start = () => {
+        window.createImageBitmap = () => new Promise((resolve) => { deliver = resolve; });
+        if (queue.step(t)) throw Error('Expected a deferred upload');
+      };
+      const finish = async (width = image.width) => {
+        const bitmap = { width, height: image.height, close() { this.closed = true; } };
+        deliver(bitmap);
+        await Promise.resolve();
+        return bitmap;
+      };
+      try {
+        start();
+        queue.cancel();
+        if (!(await finish()).closed || sent.length) throw Error('Late decode after cancellation');
+        start();
+        const ready = await finish();
+        queue.cancel();
+        if (!ready.closed || sent.length) throw Error('Cancellation after decode');
+        start();
+        let frames = 1;
+        while (!queue.step(t)) if (++frames > 16) throw Error('Unbounded wait');
+        if (sent.pop() !== image || !(await finish()).closed) throw Error('Timeout fallback');
+        window.createImageBitmap = () => Promise.reject(new Error('Unsupported decode'));
+        if (queue.step(t)) throw Error('Expected asynchronous rejection');
+        await Promise.resolve();
+        if (!queue.step(t) || sent.pop() !== image) throw Error('Decode fallback');
+        start();
+        const small = await finish(1);
+        if (!queue.step(t) || !small.closed || sent.pop() !== image) throw Error('Size fallback');
+        start();
+        const submitted = await finish();
+        fail = true;
+        let caught;
+        try { queue.step(t); } catch (e) { caught = e.message; }
+        if (caught !== 'Upload failure' || sent.pop() !== submitted || t.image !== image || !submitted.closed)
+          throw Error('Failed to restore after upload error');
+      } finally {
+        queue.cancel();
+        window.createImageBitmap = native;
+      }
+    }
+    configureModelMaps(false);
+    return { desktop, touch, atlas, exercised: !!example };
+  });
+  console.log('Map uploads', sources);
+  for (const budget of [sources.desktop, sources.touch])
+    for (const [name, result] of Object.entries(budget)) assert.equal(result.changed, 0, name);
+  if (!process.env.BROWSER || process.env.BROWSER === 'chromium') {
+    assert.ok(sources.exercised, 'Temporary bitmap never uploaded');
+    assert.deepEqual(sources.atlas, [2048, 1024]);
+  }
   await page.evaluate(async () => {
     const { configureModelMaps, ModelMapLoader, dataFormat, fitMap } = await import('/src/render/modelMaps.js');
     const T = await import('/node_modules/three/build/three.module.js');

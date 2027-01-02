@@ -102,6 +102,7 @@ try {
   await waitForGame(page, true);
   await waitForGame(page);
   assert.equal(await selected(), after.plan.version);
+  assert.equal(await page.evaluate(() => preloadStats.release), String(after.plan.version));
   assert.equal(await page.locator('.begin').textContent(), 'Continue');
   assert.equal(await page.evaluate((key) => localStorage.getItem(key), key), saved);
   assert.deepEqual(errors, []);

@@ -69,32 +69,65 @@ try {
         }
       }
     }
+    // The display pass can vary at an edge even with fixed inputs.
+    // Compare the opaque depth written by the real wind and cutout
+    // shaders as well, before postprocessing can reuse this attachment.
+    const { ShaderPass } = await import('/node_modules/three/examples/jsm/postprocessing/ShaderPass.js');
+    const air = fx.composer.passes[1], apply = air.render;
+    const target = new T.WebGLRenderTarget(size.width, size.height, { depthBuffer: false });
+    const pack = new ShaderPass({
+      uniforms: { surface: { value: null } },
+      vertexShader: air.material.vertexShader,
+      fragmentShader: `
+        #include <packing>
+        varying vec2 vUv;
+        uniform sampler2D surface;
+        void main() { gl_FragColor = packDepthToRGBA(texture2D(surface, vUv).r); }
+      `,
+    });
+    let captured;
+    air.render = (r, write, read, ...rest) => {
+      if (!read.depthTexture) throw Error('Missing depth');
+      pack.uniforms.surface.value = read.depthTexture;
+      pack.render(r, target, read);
+      captured = true;
+      apply(r, write, read, ...rest);
+    };
     const draw = (image) => {
+      captured = false;
       renderer.info.reset();
       render(now);
       const pixels = new Uint8Array(size.width * size.height * 4);
       gl.readPixels(0, 0, size.width, size.height, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+      if (!captured) throw Error('Depth pass did not run');
+      const depth = new Uint8Array(pixels.length);
+      renderer.readRenderTargetPixels(target, 0, 0, size.width, size.height, depth);
       if (gl.getError()) throw Error('WebGL');
       return {
-        pixels,
-        draws: renderer.info.render.calls,
-        triangles: renderer.info.render.triangles,
+        pixels, depth,
+        // Exclude the test's fullscreen triangle.
+        draws: renderer.info.render.calls - 1,
+        triangles: renderer.info.render.triangles - 1,
         src: image ? renderer.domElement.toDataURL().split(',')[1] : undefined,
       };
     };
     const compare = (a, b) => {
-      let n = 0,
+      let n = 0, depth = 0,
         max = 0,
         energy = 0;
       if (a.triangles !== b.triangles || a.draws !== b.draws) throw Error('extra work');
       for (let j = 0; j < a.pixels.length; j += 4) {
         let d = 0;
         for (let k = 0; k < 3; k++) d = Math.max(d, Math.abs(a.pixels[j + k] - b.pixels[j + k]));
+        for (let k = 0; k < 4; k++) if (a.depth[j + k] !== b.depth[j + k]) {
+          depth++;
+          break;
+        }
         if (d > 1) n++;
         energy += d;
         max = Math.max(d, max);
       }
-      return { n, max, energy };
+      return { n, max, energy, depth };
     };
     window.testBush = (id) => {
       const p = new T.Vector3().fromArray(subjects[id]);
@@ -110,7 +143,27 @@ try {
       draw(false);
       renderer.shadowMap.needsUpdate = false;
       brush.clear();
-      const base = draw(true);
+      // Repeated draws with a stationary camera occasionally change
+      // FXAA by a few values. Establish each reference on its own.
+      // Never repeat based on an error between poses.
+      const renders = {};
+      const stable = (pose) => {
+        let previous = draw(false), same = 1;
+        for (let count = 2; count <= 64; count++) {
+          const next = draw(false);
+          const diff = compare(previous, next);
+          if (diff.depth) throw Error('Depth moved while stationary at ' + id + ' ' + pose);
+          same = diff.energy ? 1 : same + 1;
+          if (same === 6) {
+            renders[pose] = count;
+            return next;
+          }
+          previous = next;
+        }
+        throw Error('Unstable image at ' + id + ' ' + pose);
+      };
+      const base = stable('base');
+      base.src = renderer.domElement.toDataURL().split(',')[1];
       const foot = p.clone();
       for (let i = 0; i <= 20; i++) {
         foot.set(p.x + 0.08, p.y + 0.04, p.z + 1.1 - i * 0.071);
@@ -121,13 +174,14 @@ try {
         foot.z -= 0.067;
         brush.move(foot, 1 / 60);
       }
-      const rest = draw(false);
+      const rest = stable('rest');
       brush.clear();
       foot.copy(p);
       foot.y += 2.3;
       brush.move(foot, 0.05);
-      const upstairs = draw(false);
+      const upstairs = stable('above');
       return {
+        renders,
         changed: compare(base, response),
         recovery: compare(base, rest),
         above: compare(base, upstairs),
@@ -145,6 +199,9 @@ try {
     for (let j = 0; j < images.length; j++)
       await writeFile(out + '/' + id.replace(':', '-') + '-' + j + '.png', Buffer.from(images[j], 'base64'));
     console.log(id, JSON.stringify(stats));
+    assert.ok(stats.changed.depth > 0, 'No displacement at ' + id);
+    assert.equal(stats.recovery.depth, 0, 'Incomplete recovery at ' + id);
+    assert.equal(stats.above.depth, 0, 'Displacement from above at ' + id);
     assert.ok(!stats.recovery.n && !stats.above.n);
     n += stats.changed.n;
   }

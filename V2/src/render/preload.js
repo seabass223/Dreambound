@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import { fadeVariant } from './lod.js';
 
-// The preloader: everything the GPU will ever need is made behind the black screen, before the player wakes, so no
-// view in the game compiles a shader or uploads a texture or a buffer the first time it is seen. three.js does all
-// of that lazily (programs when a material is first drawn in a new state, geometry and textures on first draw), and
-// Windows drivers (ANGLE) finish a shader only on its first real draw.
+// Normal startup warms the opening view and leaves distant geometry and
+// maps for the lifts. The optional ?warm pass below exercises the whole
+// scene. Three allocates geometry and textures on first draw, and some
+// drivers also finish shader work on that draw.
 //
 // Phases, each sliced into short tasks so the page stays responsive (the progress line keeps moving):
 //   compile   every material, and every LOD fade twin, for the render target the scene renders into, with the
@@ -21,14 +21,97 @@ import { fadeVariant } from './lod.js';
 
 // Yield to the event loop (and let the page paint). A MessageChannel, not setTimeout: timers are throttled in
 // background tabs, and a page loaded in one would preload at one slice a second.
-const channel = typeof MessageChannel !== 'undefined' ? new MessageChannel() : null;
+let channel;
 const queue = [];
-if (channel) channel.port1.onmessage = () => queue.shift()?.();
-const tick = () => new Promise((r) => { if (channel) { queue.push(r); channel.port2.postMessage(0); } else setTimeout(r, 0); });
+const tick = () => new Promise((resolve) => {
+  if (typeof MessageChannel === 'undefined') return setTimeout(resolve, 0);
+  if (!channel) {
+    channel = new MessageChannel();
+    channel.port1.onmessage = () => queue.shift()?.();
+  }
+  queue.push(resolve);
+  channel.port2.postMessage(0);
+});
 
 const SLICE_MS = 14;   // work per task before yielding
 
 const materialsOf = (o) => (Array.isArray(o.material) ? o.material : o.material ? [o.material] : []);
+
+// Without KHR_parallel_shader_compile, Three can't tell us whether a
+// link would block a ride or a magnified view. Finish new programs as we
+// encounter them behind the title. A single large queue leaves the first
+// uniform lookup waiting on seconds of work. Keep maps and buffers local.
+export async function warmScenePrograms({ renderer, scene, camera, fx, lod }, pause, progress) {
+  const jobs = [];
+  scene.traverse((o) => {
+    if (!o.isMesh && !o.isPoints && !o.isLine) return;
+    jobs.push([o, o.material]);
+    if (o.customDepthMaterial) jobs.push([o, o.customDepthMaterial]);
+  });
+  for (const e of lod.entries) {
+    if (!e.fade) continue;
+    e.meshes.forEach((o, i) => {
+      const m = e.base[i];
+      jobs.push([o, m], [o, fadeVariant(m, { in: e.fin, out: e.out })]);
+    });
+  }
+  const start = performance.now();
+  let last = start, longest = 0, slices = 0, cursor = 0;
+  while (cursor < jobs.length) {
+    const [object, material] = jobs[cursor++];
+    const target = renderer.getRenderTarget(), prior = object.material;
+    const programs = renderer.info.programs;
+    const count = programs.length;
+    try {
+      object.material = material;
+      renderer.setRenderTarget(fx.composer.readBuffer);
+      renderer.compile(object, camera, scene);
+    } finally {
+      object.material = prior;
+      renderer.setRenderTarget(target);
+    }
+    for (let j = count; j < programs.length; ++j) programs[j].getUniforms();
+    const dt = performance.now() - last;
+    if (dt > SLICE_MS) {
+      longest = Math.max(longest, dt);
+      slices++;
+      if (cursor < jobs.length) progress?.(cursor / jobs.length);
+      await pause();
+      // Three replaces the entire program cache after a context loss.
+      if (programs !== renderer.info.programs) cursor = 0;
+      last = performance.now();
+    }
+  }
+  progress?.(1);
+  return {
+    programs: renderer.info.programs.length,
+    ms: Math.round(performance.now() - start),
+    longest: Math.round(longest),
+    slices,
+  };
+}
+
+// Include samplers injected by onBeforeCompile. Both the local restore
+// and the exhaustive preload call this after the materials have linked.
+export async function warmTextures(renderer, materials, pause, progress) {
+  const textures = new Set();
+  const add = (t) => { if (t?.isTexture && !t.isRenderTargetTexture) textures.add(t); };
+  for (const m of materials) {
+    for (const t of Object.values(m)) add(t);
+    for (const u of Object.values(m.uniforms || {})) add(u?.value);
+    for (const u of Object.values(renderer.properties.get(m).uniforms || {})) add(u?.value);
+  }
+  let count = 0, slice = performance.now();
+  for (const tex of textures) {
+    renderer.initTexture(tex);
+    count++;
+    if (performance.now() - slice > SLICE_MS) {
+      progress?.(count / textures.size);
+      await pause();
+      slice = performance.now();
+    }
+  }
+}
 
 export async function preload({ renderer, scene, camera, target, lod, hooks = [], states = [], onProgress = () => {} }) {
   const t0 = performance.now();
@@ -114,20 +197,10 @@ export async function preload({ renderer, scene, camera, target, lod, hooks = []
     done('compile');
 
     // ---- textures ----
-    const textures = new Set();
-    const add = (v) => { if (v && v.isTexture && !v.isRenderTargetTexture) textures.add(v); };
-    const scan = (m) => {
-      for (const v of Object.values(m)) add(v);
-      for (const u of Object.values(m.uniforms || {})) add(u?.value);
-      for (const u of Object.values(renderer.properties.get(m).uniforms || {})) add(u?.value);   // onBeforeCompile's
-    };
-    scene.traverse((o) => materialsOf(o).forEach(scan));
-    for (const [, , v] of fades) scan(v);
-    let k = 0, t = performance.now();
-    for (const tex of textures) {
-      renderer.initTexture(tex);
-      if (performance.now() - t > SLICE_MS) { progress('textures', ++k / textures.size); await pause(); t = performance.now(); } else k++;
-    }
+    const materials = new Set();
+    scene.traverse((o) => materialsOf(o).forEach((m) => materials.add(m)));
+    for (const [, , v] of fades) materials.add(v);
+    await warmTextures(renderer, materials, pause, (f) => progress('textures', f));
     done('textures');
 
     // ---- draw ----
@@ -139,7 +212,7 @@ export async function preload({ renderer, scene, camera, target, lod, hooks = []
     for (const pass of [false, true]) {
       useFades(pass);
       for (const s of slices) s.visible = false;
-      t = performance.now();
+      let t = performance.now();
       for (let i = 0; i < slices.length; i++) {
         slices[i].visible = true;
         for (const l of shadowLights) l.shadow.needsUpdate = true;   // the depth programs for its casters, too

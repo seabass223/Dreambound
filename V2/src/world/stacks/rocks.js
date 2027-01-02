@@ -387,8 +387,9 @@ export function buildRocks(ctx) {
     const off = sgn * reach * (0.45 + 0.5 * Math.abs(u) / 0.4);
     const x = p.x + nx * off + (p.dx / len) * drift, z = p.z + nz * off + (p.dz / len) * drift;
     if (!onRock(x, z)) {
-      const y = (stack.heightAt(x, z) ?? bedAt(t)) + 0.18;
-      ctx.pebbles.addAt(x, y, z, s, g);
+      const floor = stack.heightAt(x, z) ?? bedAt(t);
+      const y = floor + 0.18;
+      ctx.pebbles.addInStream(x, y, z, s, g, floor);
       stones.push({ x, y, z, r: s });
     }
   }

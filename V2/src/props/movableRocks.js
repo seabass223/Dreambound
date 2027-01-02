@@ -25,7 +25,8 @@ export function createMovableRocks(ctx, stack, spots, { blockers = [], targets =
   // Their own shadow-depth material: the renderer's shared one switches its shader only when an instanced or batched
   // caster comes along, so a front-sided caster drawn after one can need a variant nothing compiled before the
   // preload (a hitch the first time the boulders show). This one is compiled when the preloader draws them.
-  const depth = new THREE.MeshDepthMaterial();
+  // Match the map WebGLShadowMap will assign on the first shadow pass.
+  const depth = new THREE.MeshDepthMaterial({ map: stone.map });
   const group = new THREE.Group();
   group.name = 'boulders';
   group.visible = false;   // dormant (the LOD may toggle each mesh's own visibility; this group is the feature's)

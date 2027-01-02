@@ -9,6 +9,7 @@
 // the sun's path (it crosses the -Z sky) and the moon's. The Rocks constellation (render/constellation.js) is centred
 // there.
 export const SKY_TARGET = { yaw: 2.1, pitch: 1.0 };
+export const SCOPE_FOV = 3.2;
 // How far (rad) the eyepiece looks below the tube axis (props/observatory.js scopeView), so distant cliffs can be reached.
 export const VIEW_DROP = 0.32;
 

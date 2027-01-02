@@ -21,7 +21,9 @@ export function rootGrass(matrices, stacks, geometry) {
     // At a switchback two triangles can be radically different in
     // grade, even left and right of a single tuft. Try a wide tuft,
     // then pull the tips in if it has to be buried too far.
-    let size = 1;
+    // The tuft fits a unit disc. Allow the tips to brush the timber,
+    // then fit every root of that smaller disc to the bank as usual.
+    let size = stack.grassRadius ? Math.min(1, Math.max(.15, stack.grassRadius(x, z) + .10) / width) : 1;
     for (let pass = 0; pass < 4; pass++) {
       const step = 0.49 * width * size;
       const a = stack.heightAt(x - step, z) ?? y,

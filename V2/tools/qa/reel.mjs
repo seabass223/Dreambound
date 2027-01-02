@@ -8,7 +8,21 @@ import { existsSync } from 'node:fs';
 import { decoded } from './cues.mjs';
 import assert from 'node:assert/strict';
 import { openBrowser, waitForGame } from './browser.mjs';
-import { shots } from './device/scenes.js';
+import { shots as deviceShots } from './device/scenes.js';
+
+// Give the timber, gravel and water line a few seconds at walking
+// height. Keep the live benchmark's six routes and durations stable.
+const shots = [
+  ...deviceShots.slice(0, 3),
+  ['sleepers', 3.5, [269.16, 21.15, 228.42, 270.38, 21.63, 227.95],
+    [271.84, 21.96, 226.91, 275.22, 23.19, 225.31]],
+  ['descent', 3, [276.89, 23.40, 224.32, 273, 22.62, 225.90],
+    [275.42, 23.01, 225.05, 269.2, 24.39, 225.08]],
+  deviceShots[3],
+  ['shallows', 3.5, [-273.58, 5.38, 169.22, -275.11, 5.56, 171.93],
+    [-275.01, 5.52, 169.42, -278.45, 6.45, 173.61]],
+  ...deviceShots.slice(4),
+];
 
 const full = process.env.FULL === '1';
 const output = process.env.OUT || 'tools/qa/out/reel';
@@ -39,6 +53,7 @@ try {
   const url = new URL('?dev&nosave&skip&t=.478', process.env.GAME_URL || 'http://127.0.0.1:5173/');
   await page.goto(url.href, { waitUntil: 'domcontentloaded', timeout: 180000 });
   await waitForGame(page);
+  const release = await page.evaluate(() => window.preloadStats.release);
   await page.evaluate(
     ({ width, height, fps, seconds, sampleRate }) => {
       const ac = new OfflineAudioContext(2, (seconds + 1) * sampleRate, sampleRate);
@@ -128,7 +143,8 @@ try {
   await writeFile(output + '/mix.f32le', Buffer.from(data, 'base64'));
   await writeFile(
     output + '/reel.json',
-    JSON.stringify({ width, height, seconds, fps, peak, rms, frames }, null, 2)
+    // Only attribute a whole reel to this session when it supplied every frame.
+    JSON.stringify({ release: frames.length === total ? release : undefined, width, height, seconds, fps, peak, rms, frames }, null, 2)
   );
   assert.equal(f, total);
   assert.deepEqual(errors, []);

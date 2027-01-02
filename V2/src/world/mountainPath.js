@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { Rng, smoothstep, clamp, noise2 } from '../core/rng.js';
-import { patchMaterial } from '../render/materials.js';
-import { periodicHash, tnoise, tfbm, toCanvas, normalFromHeight, tex, once } from '../render/textures.js';
+import { boardFace, trailBoards, trailGravel } from '../render/trailSurface.js';
+import { periodicHash, tnoise, toCanvas, normalFromHeight, tex, once } from '../render/textures.js';
 import { Path } from './paths.js';
 import { mat4, mergeParts } from './builders.js';
 import { Forest } from './trees.js';
@@ -30,7 +30,7 @@ export const TRAIL = {
   stepDeg: 11,            // steeper than this (degrees), the path climbs in timber steps
   rise: 0.18,             // their rise, at most (each flight divides its climb evenly)
   tieW: 0.2, tieH: 0.34,  // a tie's width along the path, and its depth (most of it in the ground)
-  tile: 1.1,              // metres per pebble texture tile (mapped in world x/z, so it has no seams)
+  tile: 0.94,              // metres per pebble texture tile (mapped in world x/z, so it has no seams)
 };
 const BED = 0.04;         // the walking line over the bed cut for it (carve), or over the ground a path is laid on
 
@@ -276,7 +276,7 @@ export function crownClear(forest, trail, sp, x, y, z, s) {
 }
 
 // ---------------------------------------------------------------- textures and materials
-// Pebbles (a 512 tile laid over TRAIL.tile metres): rounded, slightly elongated stones of mixed rock (grey granite,
+// Offline development fallback for a missing river scan. Pebbles (a 512 tile laid over TRAIL.tile metres): rounded, slightly elongated stones of mixed rock (grey granite,
 // tan sandstone, rusty ironstone, dark basalt, white quartz) packed two sizes deep in dark grit. The roughness map
 // leaves the stones' crowns fairly smooth, so a low sun glances off them, and the grit matt.
 function pebbleTextures() {
@@ -337,47 +337,9 @@ function pebbleTextures() {
   });
 }
 
-// Old railroad-tie / barn timber (512 along the grain by 256): weathered to silver-grey in patches over creosote
-// brown, open checks (cracks) along the grain, a few knots.
-function timberTextures() {
-  return once('trailTimber', () => {
-    const W = 512, Hh = 256;
-    const h = new Float32Array(W * Hh), wet = new Float32Array(W * Hh);
-    const knots = [0, 1, 2].map((k) => [periodicHash(k, 1, 97, 7), periodicHash(k, 2, 97, 7)]);
-    for (let y = 0; y < Hh; y++) for (let x = 0; x < W; x++) {
-      const u = x / W, v = y / Hh, i = y * W + x;
-      const warp = tfbm(u, v, 3, 2, 61) * 0.35;
-      const grain = Math.sin((v * 22 + warp * 6 + tnoise(u, v, 6, 63) * 0.8) * Math.PI * 2) * 0.5 + 0.5;
-      // Checks: thin dark grooves along the grain that open and close along it.
-      const cv = (v * 5 + warp * 1.4) % 1, open = Math.max(0, tfbm(u, v, 4, 2, 65) - 0.48) * 4;
-      const check = Math.max(0, 1 - Math.abs(cv - 0.5) / (0.015 + 0.02 * open)) * Math.min(1, open);
-      let knot = 0;
-      for (const [kx, ky] of knots) {
-        const dx = Math.min(Math.abs(u - kx), 1 - Math.abs(u - kx)) * 2, dy = Math.min(Math.abs(v - ky), 1 - Math.abs(v - ky));
-        knot = Math.max(knot, Math.max(0, 1 - Math.hypot(dx, dy) / 0.05));
-      }
-      h[i] = 0.55 + grain * 0.22 + periodicHash(x >> 1, y, W, 67) * 0.06 - check * 0.5 - knot * 0.15;
-      wet[i] = clamp(tfbm(u, v, 3, 2, 69) * 1.6 - 0.45, 0, 1);   // creosote still showing
-    }
-    const col = toCanvas(W, (x, y) => {
-      const i = y * W + x, k = h[i];
-      const grey = [128, 121, 110], dark = [70, 55, 42], w = wet[i];
-      const r = grey[0] + (dark[0] - grey[0]) * w, g = grey[1] + (dark[1] - grey[1]) * w, b = grey[2] + (dark[2] - grey[2]) * w;
-      return [r * (0.55 + k * 0.7), g * (0.55 + k * 0.7), b * (0.55 + k * 0.7)];
-    }, Hh);
-    return { map: tex(col), normal: tex(normalFromHeight(W, h, 4, Hh), { srgb: false }) };
-  });
-}
-
 let mats = null;
 export function trailMaterials() {
-  if (mats) return mats;
-  const p = pebbleTextures(), t = timberTextures();
-  mats = {
-    pebbles: patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: p.map, normalMap: p.normal, normalScale: new THREE.Vector2(1.3, 1.3), roughnessMap: p.rough, roughness: 1, metalness: 0, envMapIntensity: 0.55, name: 'trail-pebbles' })),
-    timber: patchMaterial(new THREE.MeshStandardMaterial({ vertexColors: true, map: t.map, normalMap: t.normal, normalScale: new THREE.Vector2(1, 1), roughness: 0.92, envMapIntensity: 0.45, name: 'trail-timber' })),
-  };
-  return mats;
+  return mats ||= { pebbles: trailGravel(pebbleTextures), timber: trailBoards() };
 }
 
 // ---------------------------------------------------------------- meshes and collision
@@ -391,7 +353,7 @@ export function trailMaterials() {
 // leaves: where the two treads overlap this one lies on that one, shaded as one tread with it (its patchy shade is that
 // one's too: `tone`, its seed). open: paths whose treads cross this one's edges (default: `over`); the edging is left
 // out across them.
-export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground = null, over = null, tone = over?.tone ?? seed + 3, open = over ? [over] : [] } = {}) {
+export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground = null, over = null, tone = over?.tone ?? seed + 3, open = over ? [over] : [], detailed = false } = {}) {
   const M = trailMaterials();
   const rng = new Rng(seed);
   const { pts: P, steps, ends } = trail;
@@ -422,25 +384,30 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
   }
 
   // ---- the pebble tread: a crowned ribbon on the ramps, level treads (and their risers) in the flights ----
-  const pos = [], col = [], uv = [], idx = [];
+  const pos = [], col = [], uv = [], idx = [], rut = [];
   const LAT = [-1, -0.55, 0, 0.55, 1];
-  const shade = (x, z, o) => {
-    // Darker and damper at the edges, lighter where feet wear the middle, in patches.
-    if (over && over.near(x, z, q).d < hw) o = Math.min(Math.abs(o), q.d / hw);   // (on the other path's tread: as its)
-    const k = 0.84 + 0.12 * (1 - Math.abs(o)) + noise2(x * 0.7, z * 0.7, tone) * 0.06;
-    return [k, k * 0.99, k * 0.97];
+  const vert = (x, y, z, o, toe = 1, wallU = null) => {
+    // At the fork keep the more heavily travelled of the two surfaces.
+    const edge = over ? Math.min(Math.abs(o), over.near(x, z, q).d / hw) : Math.abs(o);
+    const k = 0.74 + 0.24 * (1 - edge) + noise2(x * 0.7, z * 0.7, tone) * 0.12;
+    col.push(k, k * 0.99, k * 0.97);
+    pos.push(x, y, z);
+    rut.push(edge, toe);
+    // World x/z on the tread, across and up on a vertical return.
+    uv.push((wallU ?? x) / TRAIL.tile, (wallU === null ? z : y) / TRAIL.tile);
+    return pos.length / 3 - 1;
   };
-  // uv: world x/z on the treads; on a riser's vertical face (u, v given), across it and up it.
-  const vert = (x, y, z, o, u = x, v = z) => { pos.push(x, y, z); col.push(...shade(x, z, o)); uv.push(u / TRAIL.tile, v / TRAIL.tile); return pos.length / 3 - 1; };
   const strip = (rows) => {   // rows: [[v0..v4], ...] vertex indices across, in order along the path
     for (let r = 1; r < rows.length; r++) for (let k = 0; k < LAT.length - 1; k++) {
       const a = rows[r - 1][k], b = rows[r][k], c = rows[r - 1][k + 1], d = rows[r][k + 1];
       idx.push(a, b, c, c, b, d);
     }
   };
-  const row = (sv, y, crown = true) => {
-    const f = frame(sv);
-    return LAT.map((l) => vert(f.x + f.nx * l * hw, y + (crown ? 0.012 * (1 - l * l) : 0), f.z + f.nz * l * hw, l));
+  const row = (sv, y, crown = true, toe = 1, f = frame(sv)) => {
+    return LAT.map((l) => {
+      const x = f.x + f.nx * l * hw, z = f.z + f.nz * l * hw;
+      return vert(x, y + (crown ? 0.012 * (1 - l * l) : 0), z, l, toe);
+    });
   };
   // A laid path's tread: as far over the ground as the trail's is over its bed while it has its edging; past that (on
   // each side from where that side's edging ends, so no edge is left standing clear of the ground with no board against
@@ -497,18 +464,28 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
   }
   for (const f of ground ? [] : steps) {
     // The ramp's ends meet the flight's first and last treads.
-    const bounds = [f.sa, ...f.ties.map((t) => t.s + 0.012), f.sb];
+    // Tuck the seam into the centre of each fitted sleeper.
+    const inset = detailed ? TRAIL.tieW / 2 : 0.012;
+    const bounds = [f.sa, ...f.ties.map((t) => t.s + inset), f.sb];
     for (let k = 0; k < bounds.length - 1; k++) {
       const y = f.ya + k * f.r - 0.012, s0 = bounds[k], s1 = bounds[k + 1];
       const n = Math.max(1, Math.ceil((s1 - s0) / 0.3));
       const rs = [];
-      for (let j = 0; j <= n; j++) rs.push(row(s0 + (s1 - s0) * j / n, y, false));
+      // A tread is a flat fan between the two neighbouring boards.
+      // Interpolate their cross-sections so a turn between centreline
+      // samples cannot fold a triangle back under the previous row.
+      const a = frame(s0), b = frame(s1);
+      for (let j = 0; j <= n; j++) {
+        const sv = s0 + (s1 - s0) * j / n;
+        const mix = key => THREE.MathUtils.lerp(a[key], b[key], j / n);
+        const joint = detailed ? { x: mix('x'), z: mix('z'), nx: mix('nx'), nz: mix('nz') } : frame(sv);
+        const toe = k < f.ties.length ? f.ties[k].s - sv : 1;
+        rs.push(row(sv, y, false, toe, joint));
+      }
       strip(rs);
       if (k > 0) {   // the riser behind this tie's face (seen only where a tie is short, round the tight turns)
-        const fr = frame(s0), yl = y - f.r;
-        const lo = LAT.map((l) => vert(fr.x + fr.nx * l * hw, yl, fr.z + fr.nz * l * hw, l, l * hw + s0, yl));
-        const hi = LAT.map((l) => vert(fr.x + fr.nx * l * hw, y, fr.z + fr.nz * l * hw, l, l * hw + s0, y));
-        strip([lo, hi]);
+        const wall = (height) => LAT.map((l) => vert(a.x + a.nx * l * hw, height, a.z + a.nz * l * hw, l, 0, l * hw + s0));
+        strip([wall(y - f.r), wall(y)]);
       }
     }
   }
@@ -523,30 +500,43 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
     for (let i = 0; i < idx.length; i += 3) { const t = idx[i]; idx[i] = idx[i + 2]; idx[i + 2] = t; }
     tread.setIndex(idx); tread.computeVertexNormals();
   }
-  batcher.add(tread, M.pebbles);
+  batcher.add(tread, M.pebbles).setAttribute('aRut', new THREE.Float32BufferAttribute(rut, 2));
 
   // ---- timber: ties across the flights, edging boards along both sides ----
-  const parts = [];
+  const parts = [], faces = [];
   // (keep: false leaves the timber out after its random draws, so the ones after it are as they were)
-  const timber = (len, h, d, matrix, tint, uLen, keep = true) => {
-    const g = new THREE.BoxGeometry(len, h, d);
-    const u = g.attributes.uv, du = rng.float(0, 1), dv = rng.float(0, 1);
-    for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * uLen / 1.3 + du, u.getY(i) * 0.5 + dv);
-    if (keep) parts.push({ geo: g, matrix, color: tint });
+  const timber = (len, h, d, matrix, tint, keep = true, ends = null) => {
+    const du = rng.float(0, 1), dv = rng.float(0, 1);
+    if (!keep) return;
+    const geo = new THREE.BoxGeometry(len, h, d);
+    boardFace(geo, du, dv, faces, ends);
+    parts.push({ geo, matrix, color: tint });
   };
   const tint = () => {
     const c = new THREE.Color().setRGB(1, 0.97, 0.93).lerp(new THREE.Color(0.62, 0.52, 0.44), rng.next() * 0.7);
     return c.multiplyScalar(rng.float(0.82, 1.08));
   };
-  // Ties: square across the path at their s (fanned round the turns), each as long as the tread; where the fan
-  // brings neighbours' ends together round a tight turn, the end is cut back so they never overlap.
+  // A square tie has to stop short at the inside of a bend. For the
+  // detailed mesh, saw a taper instead. Measure the gap to both adjacent
+  // ties at each end and allow for the slight rotation of each board.
   const L2 = hw + 0.02;
   for (const f of steps) {
+    const cross = f.ties.map(t => frame(t.s + TRAIL.tieW / 2));
+    const endSpan = (i, o) => {
+      const a = cross[i];
+      const gap = b => {
+        if (!b) return Infinity;
+        const dx = b.x - a.x + (b.nx - a.nx) * o, dz = b.z - a.z + (b.nz - a.nz) * o;
+        return Math.min(Math.abs(dx*a.tx + dz*a.tz), Math.abs(dx*b.tx + dz*b.tz));
+      };
+      return clamp(Math.min(gap(cross[i-1]), gap(cross[i+1])) - .036, .04, TRAIL.tieW);
+    };
     let prev = null;
-    for (const t of f.ties) {
-      const fr = frame(t.s + TRAIL.tieW / 2);
+    for (const [i, t] of f.ties.entries()) {
+      const fr = cross[i];
+      const ends = detailed ? [endSpan(i, -L2), endSpan(i, L2)] : null;
       const ext = [L2, L2];   // [-n side, +n side]
-      if (prev) {
+      if (!detailed && prev) {
         for (let side = 0; side < 2; side++) {
           const sgn = side ? 1 : -1;
           for (let k = 0; k < 20; k++) {
@@ -559,9 +549,10 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
       }
       const len = ext[0] + ext[1], mid = (ext[1] - ext[0]) / 2;
       const cx = fr.x + fr.nx * mid, cz = fr.z + fr.nz * mid;
-      const ry = Math.atan2(-fr.nz, fr.nx) + rng.float(-0.03, 0.03);
+      const tapered = ends && Math.min(...ends) < TRAIL.tieW;
+      const ry = Math.atan2(-fr.nz, fr.nx) + rng.float(-0.03, 0.03) * (tapered ? .15 : 1);
       const top = t.top + 0.012 + rng.float(-0.008, 0.006);
-      timber(len, TRAIL.tieH, TRAIL.tieW, mat4(cx, top - TRAIL.tieH / 2, cz, ry, 1, 1, 1, rng.float(-0.012, 0.012), rng.float(-0.012, 0.012)), tint(), len);
+      timber(len, TRAIL.tieH, TRAIL.tieW, mat4(cx, top - TRAIL.tieH / 2, cz, ry, 1, 1, 1, rng.float(-0.012, 0.012), rng.float(-0.012, 0.012)), tint(), true, tapered ? ends : null);
       prev = { fr, ext };
     }
   }
@@ -616,7 +607,7 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
         if (last && (A[0] - last.B[0]) * last.ux + (A[1] - last.B[1]) * last.uz < -0.05) A = last.B;
         const ex = B[0] - A[0], ez = B[1] - A[1], E = Math.hypot(ex, ez);
         const h = 0.24, len = Math.hypot(E, B[2] - A[2]) + 0.02;
-        timber(len, h, TRAIL.board, mat4((A[0] + B[0]) / 2, (A[2] + B[2]) / 2 - h / 2, (A[1] + B[1]) / 2, Math.atan2(-ez, ex), 1, 1, 1, roll, Math.atan2(B[2] - A[2], E)), tn, len, keep && E > 0.2);
+        timber(len, h, TRAIL.board, mat4((A[0] + B[0]) / 2, (A[2] + B[2]) / 2 - h / 2, (A[1] + B[1]) / 2, Math.atan2(-ez, ex), 1, 1, 1, roll, Math.atan2(B[2] - A[2], E)), tn, keep && E > 0.2);
         if (keep && E > 0.2) last = { B, ux: ex / E, uz: ez / E };
       }
       s0 = s1 + rng.float(0.01, 0.04);
@@ -625,10 +616,10 @@ export function buildMountainTrail(trail, batcher, collider, { seed = 5, ground 
     if (ends) {
       const sv = to - 0.3 + rng.float(0.7, 1.3), f = frame(sv), len = rng.float(0.7, 1.05), off = o + side * rng.float(0.08, 0.26);
       const x = f.x + f.nx * off, z = f.z + f.nz * off, y = ground ? ground(x, z) : trail.yAt(sv) - BED;
-      timber(len, 0.24, TRAIL.board, mat4(x, y + 0.03, z, Math.atan2(-f.tz, f.tx) + side * rng.float(0.22, 0.48), 1, 1, 1, side * rng.float(1.05, 1.3), rng.float(-0.04, 0.04)), tint(), len);
+      timber(len, 0.24, TRAIL.board, mat4(x, y + 0.03, z, Math.atan2(-f.tz, f.tx) + side * rng.float(0.22, 0.48), 1, 1, 1, side * rng.float(1.05, 1.3), rng.float(-0.04, 0.04)), tint());
     }
   }
-  batcher.add(mergeParts(parts), M.timber);
+  batcher.add(mergeParts(parts), M.timber).setAttribute('aBoard', new THREE.Float32BufferAttribute(faces, 4));
 }
 
 // ---------------------------------------------------------------- the verges

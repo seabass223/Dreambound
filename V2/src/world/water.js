@@ -800,7 +800,9 @@ void main() {`)
           // A narrow current was nearly a straight stripe in the rapids.
           // Bend the crest through the coarse ripples, break its edge
           // with small bubbles and stretch only the longer filaments.
-          fu.y += .026*vWake.x + .009*n3.z + .01*n1.y;
+          // The accelerating reach stretches the travel UV. Let the
+          // crossing swells break those long parallel tracks at the lip.
+          fu.y += .026*vWake.x + .009*n3.z + .01*n1.y + vSpeed*(.059*n3.z + .019*n2.z);
           float a = texture2D(normalMap,fu-vec2(fract(uTime*.064),0.)).b;
           float b = texture2D(normalMap,fu*vec2(1.68,1.75)+vec2(-fract(uTime*.106),.341+.007*n1.x)).b;
           float streak = a*.61+b*.39;

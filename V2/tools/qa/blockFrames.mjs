@@ -228,6 +228,27 @@ try {
       fx.render = (t) => {
         instant = t;
       };
+      // Verify the scene itself as well as the final FXAA result. Read
+      // before the composer reuses this target for postprocessing.
+      const verifyScene = plants || !(terrain || joints || rooms);
+      let scenePixels;
+      if (verifyScene) {
+        const pass = fx.composer.passes[0], original = pass.render;
+        pass.render = function (r, write, read, ...args) {
+          original.call(this, r, write, read, ...args);
+          const saved = r.getRenderTarget();
+          try {
+            r.setRenderTarget(read);
+            const type = gl.getParameter(gl.IMPLEMENTATION_COLOR_READ_TYPE);
+            const ArrayType = type === gl.HALF_FLOAT ? Uint16Array : type === gl.FLOAT ? Float32Array : Uint8Array;
+            scenePixels = new ArrayType(read.width * read.height * 4);
+            gl.readPixels(0, 0, read.width, read.height, gl.RGBA, type, scenePixels);
+            if (gl.getError()) throw Error('Failed scene readback');
+          } finally {
+            r.setRenderTarget(saved);
+          }
+        };
+      }
       const alpha = ctx.batchCull;
       const paint = (enabled) => {
         if (bands) {
@@ -260,13 +281,14 @@ try {
         ctx.house.resetMirror?.();
         lighting.sun.shadow.needsUpdate = true;
         renderer.info.reset();
+        scenePixels = undefined;
         draw(instant);
         const { width, height } = size;
         const data = new Uint8Array(width * height * 4);
         gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, data);
         if (gl.getError()) throw Error('Failed WebGL readback');
         const { triangles, calls } = renderer.info.render;
-        return { data, triangles, calls, roomRejects: rooms ? ctx.rooms.rejected : undefined };
+        return { data, scenePixels, triangles, calls, roomRejects: rooms ? ctx.rooms.rejected : undefined };
       };
       const obs = ctx.observatory,
         initial = obs?.st.yaw;
@@ -343,8 +365,40 @@ try {
           camera.updateMatrixWorld();
           ctx.lod.fieldTarget = name === 'reeds' || name === 'trail' ? 1.64 : 1;
         }
-        const { data: a, ...source } = paint(false);
-        const { data: b, ...culled } = paint(true);
+        // Repeated identical draws after a cut can vary in half-float
+        // colour or in the final FXAA result alone. A fixed WebKit view
+        // still changed on draw 13. Settle both paths at the same instant
+        // before establishing each reference independently.
+        // Never retry based on a difference between the two algorithms.
+        if (verifyScene) for (let i = 0; i < 24; i++) paint(i % 2 === 1);
+        const mismatch = (a, b) => {
+          if (!a?.length || a.length !== b?.length) throw Error('Missing buffer at ' + name);
+          for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return i;
+          return -1;
+        };
+        const reference = (enabled) => {
+          let frame = paint(enabled);
+          if (!verifyScene) return frame;
+          let repeats = 0;
+          for (let count = 2; count <= 12; count++) {
+            const next = paint(enabled);
+            if (mismatch(frame.scenePixels, next.scenePixels) === -1 && mismatch(frame.data, next.data) === -1)
+              repeats++;
+            else repeats = 0;
+            if (repeats === 2) return { ...next, renders: count };
+            frame = next;
+          }
+          throw Error('Unstable reference at ' + name + ', culling=' + enabled);
+        };
+        const { data: a, scenePixels: sceneA, ...source } = reference(false);
+        const { data: b, scenePixels: sceneB, ...culled } = reference(true);
+        if (verifyScene) {
+          const i = mismatch(sceneA, sceneB);
+          if (i !== -1)
+            throw Error('Scene changed at ' + name + ', channel ' + i + ', ' + sceneA[i] + ' vs ' + sceneB[i]);
+          const j = mismatch(a, b);
+          if (j !== -1) throw Error('Final frame changed at ' + name + ', channel ' + j);
+        }
         let changed = 0,
           max = 0,
           total = 0,

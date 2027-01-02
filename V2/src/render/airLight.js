@@ -61,7 +61,7 @@ export function airLight(camera, composer) {
           float glow=exp(-3.2*length(ray))*smoothstep(.25,5.,z);
           c+=scatter*(sun.z*v*glow*.018);
         }
-        if(uWells>0)c=lampMist(c,(vUv-.5)/lens.zw,z);
+        if(uCaveMist)c=lampMist(c,(vUv-.5)/lens.zw,z);
         gl_FragColor=vec4(c,z);
       }`,
   });
@@ -106,8 +106,9 @@ export function airLight(camera, composer) {
     })
   );
   const dispose = pass.dispose.bind(pass);
+  pass.releaseTarget = () => field.dispose();
   pass.dispose = () => {
-    field.dispose();
+    pass.releaseTarget();
     rays.dispose();
     dispose();
   };

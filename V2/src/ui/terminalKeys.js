@@ -19,9 +19,9 @@ import { ctrlLetter } from '../props/terminalShell.js';
 const CSS = `
 .term-exit { position: fixed; top: 22px; right: 22px; z-index: 20; display: flex; align-items: center; gap: 10px;
   padding: 8px 14px 8px 10px; border-radius: 999px; border: 1px solid rgba(216, 203, 176, 0.3);
-  background: rgba(12, 10, 8, 0.5); color: #d8cbb0; font: 12px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.12em;
+  background: rgba(12, 10, 8, 0.8); color: #d8cbb0; font: 12px/1 Georgia, 'Times New Roman', serif; letter-spacing: 0.12em;
   text-transform: uppercase; cursor: pointer; opacity: 0; transform: translateY(-6px); pointer-events: none;
-  transition: opacity 0.35s ease, transform 0.35s ease; backdrop-filter: blur(3px); }
+  transition: opacity 0.35s ease, transform 0.35s ease; }
 .term-exit.on { opacity: 0.85; transform: none; pointer-events: auto; }
 .term-exit.on:hover { opacity: 1; border-color: rgba(216, 203, 176, 0.7); }
 .term-exit b { display: grid; place-items: center; min-width: 30px; height: 20px; padding: 0 6px; box-sizing: border-box;

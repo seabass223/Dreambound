@@ -214,10 +214,10 @@ export function spruce(lo, mid = false, fresh = false) {
       sheet = i & 1;
     const tip = rng.float(0.79, 1),
       weight = rng.float(0.7, 1.14);
-    // Thin the *same* spiral, keeping the attachment and tip of each
-    // remaining bough. Stride 29 interleaves both atlas samples and
-    // never skips more than two consecutive heights on this tree.
-    if ((i * 29) % count >= keep) continue;
+    // Retain the same stems through both fades. A stride of 52 across
+    // 105 heights keeps alternate sprays at distance and puts extra
+    // midrange sprays on the lower crown where the side shoots fade.
+    if ((i * 52 + 25) % count >= keep) continue;
     const outline = (rows === 1 ? (fresh ? spruceFit : longOutline) : needleOutline)[sheet];
     for (let j = 0; j <= rows; j++)
       for (let k = 0; k <= cols; k++) {
@@ -226,7 +226,11 @@ export function spruce(lo, mid = false, fresh = false) {
         const x = u * breadth;
         const b = (lo ? 0 : 0.075) * Math.abs(u);
         const reach = (tip * v - b) * length;
-        p.set(c * reach - s * x, y + length * (tilt * v - 0.38 * v * v - b) + x * twist, s * reach + c * x);
+        // Let the shoulders hang off the midrib. Two-triangle sprays
+        // lack a central vertex, so roll them about the same axis.
+        const curl = fresh && mid ? Math.abs(x) * v * 0.085 : 0;
+        const roll = x * twist * (fresh && lo ? 1.32 : 1);
+        p.set(c * reach - s * x, y + length * (tilt * v - 0.38 * v * v - b) + roll - curl, s * reach + c * x);
         n.set(c * (0.55 + v) - s * u * 0.38, 0.25 + 0.84 * t + v * 0.33, s * (0.55 + v) + c * u * 0.38);
         vertex(j, k, start, cols + 1, sheet, u, v, weight * (0.28 + 0.45 * t + 0.58 * v), t);
       }

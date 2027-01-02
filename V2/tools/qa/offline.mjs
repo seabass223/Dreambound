@@ -364,13 +364,17 @@ try {
   await tap(u, 'Install');
   await wait(u, 'Restart now');
   assert.equal(await selected(u), repaired);
+  assert.equal(await u.evaluate(() => document.documentElement.dataset.release), String(stamp));
   await Promise.all([u.waitForEvent('load'), tap(u, 'Restart now')]);
   await wait(u, 'Offline ready');
   assert.notEqual(await selected(u), repaired);
   assert.equal(await u.evaluate(() => running), newer.manifest.version);
+  assert.equal(await u.evaluate(() => document.documentElement.dataset.release), String(newer.manifest.version));
   assert.equal(await u.evaluate(() => localStorage.getItem('save')), 'visited the dome');
-  for (const tab of [p, r])
+  for (const tab of [p, r]) {
+    assert.equal(await tab.evaluate(() => document.documentElement.dataset.release), String(stamp));
     assert.equal(await tab.evaluate(async () => await (await fetch('tint.bin')).text()), 'v' + stamp);
+  }
   assert.equal(await u.evaluate(async () => await (await fetch('tint.bin')).text()), 'v' + newer.manifest.version);
   assert.equal(transfer, 2);
   console.log(

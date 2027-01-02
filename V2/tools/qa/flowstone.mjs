@@ -25,6 +25,9 @@ const { fans, stone, geo, parts } = growMinerals(rock, stations, (x) =>
   record.push({ ...x, point: x.point.clone(), normal: x.normal.clone() })
 );
 assert.deepEqual(rock.index.array, source);
+assert.equal(geo.attributes.color.itemSize, rock.attributes.color.itemSize);
+assert.equal(geo.attributes.color.count, geo.attributes.position.count);
+assert.ok(geo.attributes.color.array.every((v, i) => i % 4 !== 3 || v === 255));
 const p = geo.attributes.position,
   normal = geo.attributes.normal;
 const xyz = new T.Vector3(),

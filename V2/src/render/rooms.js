@@ -28,7 +28,7 @@ function supported(m) {
     eligible.test(m.name || m.material.name || m.parent?.name)
   );
 }
-export function roomViews({ scene, camera, surface, lod, observatory }) {
+export function roomViews({ scene, camera, surface, lod, observatory, bunker, house }) {
   const eye = new Vector3(),
     clip = new Matrix4(),
     view = new Frustum(),
@@ -36,6 +36,7 @@ export function roomViews({ scene, camera, surface, lod, observatory }) {
   const meshes = new WeakSet();
   const outlook = viewThroughDrum(true);
   const drum = observatory?.root;
+  const interior = (box) => bunker.shell.intersectsBox(box);
   let active = null,
     world = null;
   const stack = [];
@@ -63,24 +64,32 @@ export function roomViews({ scene, camera, surface, lod, observatory }) {
     if (!state.enabled || !surface.visible || !cam.layers.isEnabled(0)) return;
     eye.setFromMatrixPosition(cam.matrixWorld);
     const cabin = lod.cabinSight?.(eye);
-    if (!cabin && (!drum || eye.distanceToSquared(drum.position) > 37)) return;
+    const sealed = bunker?.enclosed(eye);
+    if (!sealed && !cabin && (!drum || eye.distanceToSquared(drum.position) > 37)) return;
     view.setFromProjectionMatrix(
       clip.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse),
       cam.coordinateSystem,
       cam.reversedDepth
     );
+    if (sealed) {
+      if (!view.intersectsBox(bunker.aperture)) active = interior;
+      return;
+    }
     active = cabin ? cabin.project(eye, view) : outlook.forView(cam, drum.matrixWorld, view);
   };
   scene.onAfterRender = function () {
     active = stack.pop();
     after.apply(this, arguments);
   };
+  // The shadow map runs inside the same renderer call. Only narrow
+  // visibility for the player's projection. All other frusta pass
+  // unchanged, including a reflection nested in this frame.
+  function mainView(f) {
+    return view.planes[0].equals(f.planes[0]) && view.planes[4].equals(f.planes[4]);
+  }
   function intersects(f) {
     if (!f.intersectsObject(this)) return false;
-    // The shadow map runs inside the same renderer call. Only narrow
-    // visibility for the player's projection. All other frusta pass
-    // unchanged, including a reflection nested in this frame.
-    if (!active || !view.planes[0].equals(f.planes[0]) || !view.planes[4].equals(f.planes[4])) return true;
+    if (!active || !mainView(f)) return true;
     const g = this.isInstancedMesh ? this : this.geometry;
     if (!g.boundingBox) g.computeBoundingBox();
     tmp.copy(g.boundingBox).applyMatrix4(this.matrixWorld);
@@ -94,6 +103,18 @@ export function roomViews({ scene, camera, surface, lod, observatory }) {
     meshes.add(m);
     state.meshes++;
     m.intersectsFrustum = intersects;
+  });
+  // The surface instance grids and dome glass are always outside the
+  // sealed concrete shell. Keep their normal tests for every other eye.
+  function exterior(f) {
+    if (active !== interior || !mainView(f)) return f.intersectsObject(this);
+    state.rejected++;
+    return false;
+  }
+  for (const il of lod.instanced) for (const level of il.levels)
+    for (const mesh of level.meshes) mesh.intersectsFrustum = exterior;
+  house?.root.traverse((o) => {
+    if (o.isMesh && !meshes.has(o)) o.intersectsFrustum = exterior;
   });
   return state;
 }

@@ -8,7 +8,7 @@ import { plantWoodland } from './woodland.js';
 import { dressRims } from './rim.js';
 import * as THREE from 'three';
 import { Rng } from '../core/rng.js';
-import { materials } from '../render/materials.js';
+import { DRY, erodeEdges, looseStone } from '../render/looseStone.js';
 import { ColliderBuilder } from './builders.js';
 import { Forest, Meadow, TallGrass } from './trees.js';
 import { makeRockGeometry, scatter } from './features.js';
@@ -30,7 +30,20 @@ class Pebbles {
   }
   // ry: the stone's turn; given, it draws nothing from the shared stream (so the stones added after it keep theirs).
   addAt(x, y, z, s, geo = this.geometries[0], ry = this.rng.float(0, 6.28)) {
-    this.items[this.geometries.indexOf(geo)].push({ x, y, z, s, ry });
+    const stone = { x, y, z, s, ry, sy: s };
+    this.items[this.geometries.indexOf(geo)].push(stone);
+    return stone;
+  }
+  // Keep the exposed crown and its wake in place. The shallower shapes
+  // need a deeper foot to meet the bed under clear water. Stretch only
+  // downwards so sy remains a conservative bound for caster culling.
+  addInStream(x, y, z, s, geo, bed) {
+    const stone = this.addAt(x, y, z, s, geo);
+    if (!geo.boundingBox) geo.computeBoundingBox();
+    const { min, max } = geo.boundingBox;
+    const top = y + s * max.y;
+    stone.sy = Math.max(s, (top - bed + .055) / (max.y - min.y));
+    stone.y = top - stone.sy * max.y;
   }
   // keep(x, z): false drops a stone after its random draws, so the others stay where they were.
   scatter(stack, n, rng, accept, keep = null) {
@@ -42,21 +55,29 @@ class Pebbles {
     }
   }
   // Pebbles fade out close by; the big stones (dry-stone walls, river boulders) carry further.
-  build(parent, lod) {
-    const M = materials();
+  build(parent, lod, creek) {
+    const material = looseStone();
     const d = new THREE.Object3D();
     this.geometries.forEach((g, gi) => {
+      if (scans.rock) erodeEdges(g, .46);
       for (const [big, out] of [[false, [45, 60]], [true, [110, 140]]]) {
-        const list = this.items[gi].filter((p) => (p.s > 0.26) === big);
+        const list = this.items[gi].filter((p) => (p.sy > 0.26) === big);
         if (!list.length) continue;
         const matrices = new Float32Array(list.length * 16);
+        const colors = scans.rock ? new Float32Array(list.length * 3) : null;
         list.forEach((p, i) => {
-          d.position.set(p.x, p.y, p.z); d.rotation.set(0, p.ry, 0); d.scale.setScalar(p.s); d.updateMatrix();
+          d.position.set(p.x, p.y, p.z); d.rotation.set(0, p.ry, 0); d.scale.set(p.s, p.sy, p.s); d.updateMatrix();
           d.matrix.toArray(matrices, i * 16);
+          if (colors) {
+            // Use the creek's triangle interpolation, including the
+            // waterfall lip. Query below the stone so dry tops count.
+            const base = p.y - .34, depth = creek.immersed(p.x, base, p.z);
+            colors.set([.93 + .19*Math.cos(p.ry), .45 + .39*Math.sin(p.ry*3), depth ? base + depth : DRY], i * 3);
+          }
         });
         const group = new InstancedLod(parent, {
-          name: 'stones' + gi + (big ? ':big' : ''), staticCasters: true, matrices, step: 5, cell: 32,
-          levels: [{ parts: [{ geometry: g, material: M.stone }], out, castShadow: true }],
+          name: 'stones' + gi + (big ? ':big' : ''), staticCasters: true, matrices, colors, step: 5, cell: 32,
+          levels: [{ parts: [{ geometry: g, material, colored: !!colors }], out, castShadow: true }],
         });
         if (!big) stoneShadows(group, gi);
         lod.addInstanced(group);
@@ -141,9 +162,9 @@ function* worldStages(base) {
   plantWoodland(ctx);
   leafFall(ctx);
   ctx.tallGrass.build(surface, ctx.lod);
-  ctx.pebbles.build(surface, ctx.lod);
+  ctx.pebbles.build(surface, ctx.lod, ctx.creek);
   ctx.stacks.mountain.finish();  // no grass through its spur's pebbles, now that the scatter is built (stacks/mountain.js)
-  if(grass && scans.thatch && scans.ground && scans.forest) applyCover(ctx.stacks,grass,ctx.forest);
+  if(grass && scans.thatch && scans.ground && scans.forest) applyCover(ctx.stacks,grass,ctx.forest,ctx.lod.instanced);
   yield [.545, 'Opening the pathways'];
   for (const d of deferred) ctx.physics.addCollider(d.builder.build(), d.zone);
   // Builders contain unmerged copies of the collision meshes. The BVHs

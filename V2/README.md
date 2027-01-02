@@ -6,9 +6,13 @@ Five islands stand above a sea of clouds. You wake in a cabin under glass. Beyon
 
 This edition keeps Kyle Sebestyen’s first-person puzzle adventure, including the original layouts, clues, systems, save format and ending. It adds a new renderer, scanned surfaces and vegetation, spatial sound effects, touch and controller support, and an installable offline build. The screenshot above is from the game.
 
+[Download the 33-second preview](https://raw.githubusercontent.com/seabass223/Dreambound/v2-preview-1798857130791/V2/docs/Dreambound-V2-preview.mp4) (720p MP4, 9.63 MB). The camera tour uses fixed steps and the game's stereo sound. See the [live playthroughs](docs/validation.md#continuous-play) for interactive frame rates.
+
 ## Play
 
 Use a current browser with WebGL 2 and hardware acceleration. Headphones help with directional clues. Choose **Begin dream** or **Continue**. The centre dot brightens over something you can use.
+
+On some browsers **Preparing materials** can take a minute or longer. The game does this work on the title screen to keep lifts and the first look through the telescope moving smoothly.
 
 | Action | Mouse and keyboard | Touch | Standard controller |
 | --- | --- | --- | --- |
@@ -20,7 +24,9 @@ Use a current browser with WebGL 2 and hardware acceleration. Headphones help wi
 | Menu | M | Pause button | Menu |
 | Navigate | Click | Tap | D-pad, A to choose and B to go back |
 
-Walk forward into ladders. To descend, look down at the top and move forward. Use a physical keyboard or the in-game keyboard at the terminal. On a controller, X deletes and Y submits. On desktop, Esc releases the mouse and clicking the view takes it back. F7 saves a screenshot.
+Walk forward into ladders. To descend, look down at the top and move forward. On desktop, Esc releases the mouse and clicking the view takes it back. F7 saves a screenshot.
+
+At the terminal, type on a physical keyboard or use the on-screen keys. On a controller, X deletes and Y submits. In the read-only workbook on touchscreens, tap a cell or use the arrows. PgUp and PgDn jump to the first and last rows. Close returns to the prompt.
 
 **Saving is manual.** Choose **Game → Save** in the menu. Continue uses the save for this browser and site. Keep using the same address and launch icon. A different host or browser can have a separate save.
 
@@ -36,7 +42,7 @@ The game chooses a starting resolution and adjusts it during play. Outdoor folia
 
 ![The sequoia and waterfall above the cloud sea, captured in Dreambound](docs/falls.png)
 
-*Seen from across the clouds, the trees use simplified crowns. This view took 78 draw calls with shadows and postprocessing included.*
+*Seen from across the clouds, the trees use simplified crowns. This view in build 1798857130791 took 80 draw calls including shadows and postprocessing.*
 
 Under **Debug**, enable **Show profiler** to see the frame rate, 95th percentile frame time, draw calls, triangles and resolution. GPU time is available where the browser supports it. The profiler is off by default.
 
@@ -70,6 +76,8 @@ If you use the project's Azure uploader, stage the tested build locally with `np
 
 ## Development
 
+- [Current V2 playthrough, frame times and remaining device checks](docs/validation.md)
+- [How the mountain trail and creek fit the original terrain](MODERNIZATION.md#trail-and-creek)
 - [Renderer, performance measurements, packaging and test instructions](MODERNIZATION.md)
 - [Artwork, sound and licences](ART.md)
 - [Technical reference and puzzle solutions](Agent-README.md) contains spoilers

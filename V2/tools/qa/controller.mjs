@@ -1,11 +1,13 @@
 // Run the continuous route through navigator.getGamepads(). The controller
 // and display clock are simulated. All gamepad polling, stick processing,
 // focus movement, button handling, puzzle code and the day cycle are live.
+// PACED=1 draws each 1/60 second step on its own browser animation callback.
 import assert from 'node:assert/strict';
 import { openBrowser, waitForGame } from './browser.mjs';
 import { expedition } from './expedition.js';
 
 const base = new URL(process.env.GAME_URL || 'http://127.0.0.1:4173/');
+const rendered = process.env.PACED === '1';
 assert.ok(['127.0.0.1', 'localhost', '[::1]'].includes(base.hostname));
 const browser = await openBrowser();
 const page = await browser.newPage({ viewport: { width: 960, height: 540 } });
@@ -17,7 +19,7 @@ page.on('console', (event) => {
   if (/Shader Error|GL_INVALID|GL_OUT_OF_MEMORY|CONTEXT_LOST/i.test(s)) problems.push(s.slice(0, 240));
 });
 
-function controller() {
+function controller(rendered) {
   const pad = {
     index: 2, connected: true, mapping: 'standard',
     axes: [0, 0, 0, 0],
@@ -26,6 +28,8 @@ function controller() {
   const slots = [null, null, pad, null];
   const raf = requestAnimationFrame.bind(window);
   let callback, gameLoop, pumping = false, now = 0, polls = 0;
+  let submitted = 0, keyEvents = 0;
+  document.addEventListener('keydown', event => { if (event.isTrusted) keyEvents++; }, true);
   // Only take over the callback that polls the standard controller.
   // Browser animations and requestAnimationFrame for the UI stay live.
   window.requestAnimationFrame = (fn) => {
@@ -42,25 +46,52 @@ function controller() {
     return slots;
   } });
   window.canPoll = () => !!gameLoop;
-  const tick = (buttons = [], axes = [0, 0, 0, 0]) => {
+  const setPad = (buttons, axes) => {
     pad.axes = axes;
     pad.buttons.forEach((b, i) => {
       b.pressed = buttons.includes(i);
       b.value = +b.pressed;
     });
-    gameLoop(now += 50);
+  };
+  // Preserve the order of turns and single-tick taps, even for a
+  // press and release requested in the same navigation decision.
+  let pending = Promise.resolve();
+  const tick = (buttons = [], axes = [0, 0, 0, 0]) => {
+    if (!rendered) {
+      setPad(buttons, axes);
+      gameLoop(now += 50);
+      return;
+    }
+    const held = buttons.slice();
+    pending = pending.then(async () => {
+      setPad(held, axes);
+      for (let i = 0; i < 3; i++) {
+        await new Promise(raf);
+        if (document.hidden || renderer.getContext().isContextLost()) throw Error('Interrupted controller test');
+        gameLoop(now += 1000 / 60);
+      }
+    });
+    return pending;
   };
   const press = (button) => {
     tick([button]);
-    tick();
+    return tick();
   };
-  window.beginPad = () => {
+  window.beginPad = async () => {
     pumping = true;
     now = performance.now();
-    fx.render = renderer.render = () => {};
-    lighting.envHold = true;
+    if (rendered) {
+      const draw = fx.render;
+      fx.render = function (...args) {
+        submitted++;
+        return draw.apply(this, args);
+      };
+    } else {
+      fx.render = renderer.render = () => {};
+      lighting.envHold = true;
+    }
     tick();
-    press(0);
+    await press(0);
     return [capture.input.started, capture.input.padMode];
   };
 
@@ -92,14 +123,15 @@ function controller() {
     input.dx = input.dy = 0;
     for (let i = 1; i < turns; ++i) tick(heldButtons, [0, 0, ...right]);
     if (movement?.run) heldButtons.push(4);
-    tick(heldButtons, [...left, ...right]);
+    const done = tick(heldButtons, [...left, ...right]);
     if (held) sent = true;
+    return done;
   }
-  window.controllerRun = { step, input };
+  window.controllerRun = { step, input, rendered };
   let commands = 0;
-  window.surveyTerminal = (line) => {
+  window.surveyTerminal = async (line) => {
     if (line == null) return press(1);
-    const tap = (key) => {
+    const tap = async (key) => {
       if (key === 'Enter') return press(3);
       const board = document.querySelector('#keypad');
       const targets = [...board.querySelectorAll('button')].filter((el) => el.getClientRects().length);
@@ -109,27 +141,28 @@ function controller() {
       for (let n = 0; document.activeElement !== targets[i]; n++) {
         if (n > targets.length) throw Error('Focus stalled at ' + document.activeElement.outerHTML.slice(0, 150));
         const d = (i - targets.indexOf(document.activeElement) + targets.length) % targets.length;
-        press(d <= targets.length / 2 ? 15 : 14);
+        await press(d <= targets.length / 2 ? 15 : 14);
       }
-      press(0);
+      await press(0);
     };
     for (const key of Array.isArray(line) ? line : [...line, 'Enter']) {
       const upper = /^[A-Z]$/.test(key);
-      if (upper) tap('Shift');
-      tap(upper ? key.toLowerCase() : key);
-      if (upper) tap('Shift');
+      if (upper) await tap('Shift');
+      await tap(upper ? key.toLowerCase() : key);
+      if (upper) await tap('Shift');
     }
     commands++;
   };
   window.controllerReport = () => ({
-    polls, commands, active: capture.input.padMode,
+    polls, commands, submitted, keyEvents, active: capture.input.padMode,
+    release: window.preloadStats?.release, error: renderer.getContext().getError(),
     directStick: !!capture.input.stick, keyboard: capture.input.keys.size,
     phase: clock.phase, mode: player.mode, location: player.feet.toArray(),
   });
 }
 
 try {
-  await page.addInitScript(controller);
+  await page.addInitScript(controller, rendered);
   await page.goto(new URL('?dev&nosave', base).href, { waitUntil: 'domcontentloaded', timeout: 150000 });
   await waitForGame(page);
   await page.waitForFunction(() => window.canPoll(), null, { timeout: 60000 });
@@ -149,6 +182,11 @@ try {
   const data = await page.evaluate(() => window.controllerReport());
   assert.equal(checks.length, 40);
   assert.ok(data.active && data.polls > 10000 && data.commands === 5);
+  if (process.env.EXPECTED_RELEASE) assert.equal(data.release, process.env.EXPECTED_RELEASE);
+  if (rendered) assert.ok(data.submitted > 50000);
+  else assert.equal(data.submitted, 0);
+  assert.equal(data.keyEvents, 0);
+  assert.equal(data.error, 0);
   assert.equal(data.keyboard, 0);
   assert.equal(data.directStick, false);
   assert.deepEqual(problems, []);

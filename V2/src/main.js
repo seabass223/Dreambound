@@ -21,7 +21,7 @@ import { Input } from './core/input.js';
 import { DayClock } from './core/time.js';
 import { Interactions } from './core/interact.js';
 import { atmo, atmoState, updateAtmosphere } from './render/atmosphere.js';
-import { SKY_TARGET, VIEW_DROP } from './world/skyTarget.js';
+import { SKY_TARGET, SCOPE_FOV, VIEW_DROP } from './world/skyTarget.js';
 import { createSky } from './render/sky.js';
 import { createClouds } from './render/clouds.js';
 import { createLighting } from './render/lighting.js';
@@ -617,6 +617,9 @@ graphics.onLoss = () => {
   input._release();
   syncControls.clear();
   profiler.suspend();
+  fx.releaseTargets();
+  lighting.sun.shadow.map?.dispose();
+  transit.releaseMaps();
 };
 graphics.onReturn = () => {
   last = performance.now();
@@ -637,6 +640,10 @@ function frame(now) {
   const dt = Math.min(0.05, interval / 1000);
   last = now;
   if (!manual) syncControls.poll(now,dt);
+  if (ready && !manual) {
+    if (!started || player.mode === 'intro' || ctx.riding) transit.inspect();
+    if (!started) transit.after();
+  }
   if (!started || manual) return;
   shownAt = interval;
   step(dt);
@@ -733,7 +740,7 @@ function step(dt) {
     }
     last = performance.now();
   }
-  if (!manual || ctx.warmRides) transit.after();
+  if (!manual || (ctx.warmRides && ctx.riding)) transit.after();
   debugReport.afterRender();   // a bug report's screenshot, while this frame is still in the drawing buffer
   screenshot.afterRender();    // F7's, likewise
   if (!manual && playing() && !ctx.riding && !document.hidden) budget(shownAt * .001, dpr, maxDpr);
@@ -768,6 +775,10 @@ requestAnimationFrame(frame);
 {
   const V = (x, y, z) => new THREE.Vector3(x, y, z);
   const eye = (p) => p.clone().setY(p.y + PLAYER.eye);
+  const materialProgress = (fraction) => {
+    loader.progress(.66 + .16 * fraction, 'Preparing materials');
+    if (fraction === 1) loader.glide(.85);
+  };
   const saved = { phase: clock.phase, pos: camera.position.clone(), quat: camera.quaternion.clone(), fov: camera.fov, scope: fx.scope, fogMul: ctx.scopeFogMul };
   // One real frame (every pass, to the screen, still black under fx.fade) from `from` towards `to`. fov: the camera's
   // (else the player's); feed: through the CCTV look (rocks.exe's hidden camera).
@@ -783,7 +794,7 @@ requestAnimationFrame(frame);
     fx.scope = scope ? 1 : 0;
     ctx.scopeFogMul = scope ? 0.3 : 1;
     applyAir(under);
-    camera.fov = scope ? 3.2 : fov ?? saved.fov;
+    camera.fov = scope ? SCOPE_FOV : fov ?? saved.fov;
     camera.updateProjectionMatrix();
     camera.position.copy(from);
     camera.lookAt(to);
@@ -797,7 +808,7 @@ requestAnimationFrame(frame);
     fx.feed = feed ? 1 : 0;
     if (opening) {
       const draw = () => fx.render(0);
-      return drawOpening(ctx, draw, pauseLoad);
+      return drawOpening(ctx, draw, pauseLoad, !!resumeSnap, materialProgress);
     }
     fx.render(0);
     fx.feed = 0;
@@ -860,8 +871,10 @@ requestAnimationFrame(frame);
     setProgress(.61);
     await pauseLoad();
     audio.prepare();
-    setProgress(.66);
-    loader.glide(.85);
+    if (renderer.extensions.has('KHR_parallel_shader_compile')) {
+      setProgress(.66);
+      loader.glide(.85);
+    } else materialProgress(0);
     await pauseLoad();
     if (!resumeSnap) {
       const at = eye(player.feet);
@@ -901,6 +914,7 @@ requestAnimationFrame(frame);
     }
     stats={opening, times:{total: Math.round(performance.now()-preloadT)}};
   }
+  if (!exhaustive && !atmo.uUnderground.value) transit.prime(!!resumeSnap);
   // Back exactly as built: the clock, the camera, the eyepiece and the zones (re-applied on the first frame).
   clock.phase = saved.phase; clock.update(0);
   updateAtmosphere(clock, 0);
@@ -914,7 +928,10 @@ requestAnimationFrame(frame);
   fx.fade = 1;
   if (DEV) {
     const t = Math.round(performance.now());
-    window.preloadStats = { readyAt: t, models: Math.round(loadedT - bootT), world: Math.round(preloadT - loadedT), ...stats };
+    window.preloadStats = {
+      release: document.documentElement.dataset.release,
+      readyAt: t, models: Math.round(loadedT - bootT), world: Math.round(preloadT - loadedT), ...stats,
+    };
     console.log(`[preload] ready ${t} ms after navigation: models ${window.preloadStats.models} ms, world ${window.preloadStats.world} ms, preload ${stats.times.total} ms`, stats);
   }
   loader.ready();

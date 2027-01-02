@@ -12,7 +12,7 @@ const g = grass.levels[0].parts[0].geometry;
 const p = g.attributes.position;
 const { coverMap } = await imp('world/groundCover.js');
 const start = process.threadCpuUsage();
-const { texture, frames } = coverMap(stacks, grass, ctx.forest);
+const { texture, frames } = coverMap(stacks, grass, ctx.forest, lod.instanced);
 const cpu = process.threadCpuUsage(start);
 const { data, width, height } = texture.image;
 assert.equal(texture.format, THREE.RGFormat);

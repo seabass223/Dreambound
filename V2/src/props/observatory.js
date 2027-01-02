@@ -19,7 +19,7 @@ import { createScopeExit } from '../ui/scopeExit.js';
 import { createStation } from './observatoryStation.js';
 import { makeInspectable } from './inspect.js';
 import { printBackTexture } from './observatoryPrint.js';
-import { SKY_TARGET, VIEW_DROP, yawToAz, pitchToAlt } from '../world/skyTarget.js';
+import { SKY_TARGET, SCOPE_FOV, VIEW_DROP, yawToAz, pitchToAlt } from '../world/skyTarget.js';
 import { createCoordsPan, coordsFinal, COORDS_LINES } from '../sequences/coordsPan.js';
 
 // The Mountain observatory, modeled in Blender (tools/blender/observatory_design.py): a stucco drum and a
@@ -552,7 +552,7 @@ export function placeObservatory(ctx, asset, { center, doorAngle, collider }) {
       exitButton?.show(true);
       ctx.fx.scope = 1;
       ctx.scopeFogMul = 0.3;   // good optics cut through the haze
-      cam.fov = 3.2; cam.updateProjectionMatrix();
+      cam.fov = SCOPE_FOV; cam.updateProjectionMatrix();
       player().cameraControlled = false;
       player().canMove = false;
       // At the eyepiece the handwheels are within reach: the mouse turns them, finely, and the view goes the way

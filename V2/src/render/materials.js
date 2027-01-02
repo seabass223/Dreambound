@@ -245,6 +245,45 @@ export function patchMaterial(mat, { wind = null, fadeDist = 0, indoorEnv = fals
 
 const std = (o, patch) => patchMaterial(new THREE.MeshStandardMaterial(o), patch);
 
+// Bunker stairwell. The lamps are down in the relay, beyond the reach
+// of the middle steps. Model warm diffuse spill from that opening and
+// a cooler return from the landing. Only the board-formed concrete uses
+// this shader. The outer walls and the room's own lightmaps are untouched.
+function stairConcrete() {
+  const c = Textures.concrete();
+  const m = std({ vertexColors: true, map: c.map, normalMap: c.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.93, envMapIntensity: 0.45 });
+  const prior = m.onBeforeCompile;
+  m.customProgramCacheKey = () => 'db:stair';
+  m.onBeforeCompile = (sh, renderer) => {
+    prior(sh, renderer);
+    sh.uniforms.uStairNight = atmo.uNight;
+    sh.fragmentShader = 'uniform float uStairNight;\n' + sh.fragmentShader.replace('#include <aomap_fragment>', `
+      #include <aomap_fragment>
+      {
+        vec2 p = vFogWorld.xz - uBunA.zw;
+        float x = abs(dot(p, vec2(uBunA.x, -uBunA.y)));
+        float z = dot(p, uBunA.yx);
+        float h = uBunB.x + uBunB.y - max(0., z-uBunB.z)*uBunB.w - vFogWorld.y;
+        if (x <= uBunC.x + .01 && z > .12 && z < uBunC.y + .01 && h > -.01) {
+          vec3 n = transformDirectionByInverseViewMatrix(normal, viewMatrix);
+          float back = dot(n.xz, uBunA.yx);
+          float d = uBunC.y - z;
+          float warm = (.078 + .16 / (1. + .42*d*d)) * (.82 + .6*back + .2*n.y);
+          float sky = (.64 / (1. + .33*z*z)) * (.72 - .5*back + .5*n.y);
+          // Contact darkening at the ceiling joint and the tread edges.
+          float edge = mix(1.0, .48, smoothstep(uBunC.x-.15, uBunC.x, x) * abs(n.y));
+          edge *= .8 + .2 * smoothstep(0., .2, h);
+          // The ceiling follows the pitch of the steps. The foot of
+          // each riser is one rise below that line of nosings.
+          edge *= 1. - .65*smoothstep(2.39, 2.54, h);
+          vec3 spill = warm*vec3(1.,.68,.4) + sky*vec3(.58,.74,1.);
+          reflectedLight.indirectDiffuse += diffuseColor.rgb * spill * edge / (1. + 1.45*uStairNight);
+        }
+      }`);
+  };
+  return m;
+}
+
 let M = null;
 export function materials() {
   if (M) return M;
@@ -308,10 +347,7 @@ export function materials() {
     plaster: std({ vertexColors: true, roughness: 0.9, color: 0xd9d2c4 }),
     rope: std({ vertexColors: true, roughness: 1.0, color: 0x9a8565 }),
     // Board-formed concrete (the Tower's bunker): UVs in metres / 2, the boards' rows along u.
-    concrete: (() => {
-      const c = Textures.concrete();
-      return std({ vertexColors: true, map: c.map, normalMap: c.normal, normalScale: new THREE.Vector2(0.8, 0.8), roughness: 0.93, envMapIntensity: 0.45 });
-    })(),
+    concrete: stairConcrete(),
   };
   return M;
 }

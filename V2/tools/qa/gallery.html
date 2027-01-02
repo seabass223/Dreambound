@@ -332,6 +332,13 @@
         margin-top: 10px;
         border-top: 1px solid var(--line);
       }
+      #related {
+        float: right;
+        margin-top: 10px;
+        font-size: 13px;
+        line-height: 44px;
+        text-underline-offset: 4px;
+      }
       summary {
         display: list-item;
         cursor: pointer;
@@ -519,9 +526,10 @@
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5 7 7-7 7m7-7H3" /></svg>
           </button>
         </div>
-        <p>Drag across the picture to compare.</p>
+        <p id="hint">Drag across the picture to compare.</p>
       </footer>
       <nav class="strip" aria-label="Locations"></nav>
+      <a id="related" hidden></a>
       <details>
         <summary>About these captures</summary>
         <p>
@@ -546,11 +554,27 @@
     </main>
     <script>
       const views = /* CAPTURES */ [];
+      const gallery = '/* SET */';
       const $ = (id) => document.getElementById(id);
       const stage = $('stage'),
         wipe = $('wipe'),
         menu = $('location');
       const choices = [...document.querySelectorAll('[data-pct]')];
+      const islands = gallery === 'islands';
+      const left = islands ? 'V2 before' : 'Original';
+      const right = islands ? 'V2 after' : 'Remaster';
+      if (islands) {
+        document.title = 'Dreambound · The trail and creek';
+        choices[0].textContent = document.querySelector('.left').textContent = left;
+        choices[2].textContent = document.querySelector('.right').textContent = right;
+        wipe.setAttribute('aria-label', 'Earlier V2 image coverage');
+      }
+      if (gallery !== 'single') {
+        const link = $('related');
+        link.href = islands ? '../index.html' : 'islands/index.html';
+        link.textContent = islands ? 'Original and V2' : 'Trail and creek in V2';
+        link.hidden = false;
+      }
       const strip = document.querySelector('.strip');
       let active = 0,
         change = 0;
@@ -573,7 +597,7 @@
         wipe.value = value;
         const pct = Number(wipe.value);
         stage.style.setProperty('--split', pct + '%');
-        wipe.setAttribute('aria-valuetext', pct + '% original, ' + (100 - pct) + '% remaster');
+        wipe.setAttribute('aria-valuetext', pct + '% ' + left + ', ' + (100 - pct) + '% ' + right);
         const limit = Math.min(45, Math.ceil(11500 / stage.clientWidth));
         document.querySelector('.left').hidden = pct < limit;
         document.querySelector('.right').hidden = 100 - pct < limit;
@@ -606,19 +630,18 @@
           );
           if (change !== token) return;
           for (const [i, id] of ['oldFrame', 'newFrame'].entries()) {
-            next[i].alt = shot.name + (i ? ', remaster' : ', original');
+            next[i].alt = shot.name + ', ' + (i ? right : left);
             next[i].id = id;
             $(id).replaceWith(next[i]);
           }
-          $('technical').textContent =
-            shot.width +
-            ' × ' +
-            shot.height +
-            ' pixels. The desktop defaults are ' +
-            (shot.aa[0] === 'off' ? 'no anti-aliasing' : shot.aa[0].toUpperCase()) +
-            ' in the original build (63a1a59) and ' +
-            shot.aa[1].toUpperCase() +
-            ' in the remaster.';
+          $('hint').textContent = shot.note || 'Drag across the picture to compare.';
+          const aa = shot.aa.map(mode => mode === 'off' ? 'no anti-aliasing' : mode.toUpperCase());
+          const builds = islands
+            ? 'Both V2 builds use ' + aa[0] + '. The trail and creek changed between builds ' +
+              shot.earlierBuild + ' and ' + shot.remasterBuild + '.'
+            : 'The desktop defaults are ' + aa[0] + ' in the original build (63a1a59) and ' +
+              aa[1] + ' in the remaster.';
+          $('technical').textContent = shot.width + ' × ' + shot.height + ' pixels. ' + builds;
           stage.setAttribute('aria-busy', 'false');
         } catch {
           if (change === token) $('loading').textContent = 'Extract the whole folder before opening the gallery.';

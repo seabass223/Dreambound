@@ -94,16 +94,19 @@ export function createLoadingVeil(veil, t0, resume, input) {
 
   const api = {
     // Real progress reached.
-    progress(q) {
+    progress(q, caption) {
       if (q < p) return;
       p = q;
       const now = performance.now() - t0;
       marks.push([p, now]);
       const tf = timeAt(p);
       setFill(tf);
-      stageEl.textContent = stage(p);
+      stageEl.textContent = caption || stage(p);
       const total = expectTotal(now, tf);
-      if (total) { eta = Math.max(0, (total - now) / 1000); etaAt = performance.now(); }
+      // Driver link times vary widely. Show measured progress through
+      // the materials until we have this device's own timing curve.
+      if (caption && !prof) eta = null;
+      else if (total) { eta = Math.max(0, (total - now) / 1000); etaAt = performance.now(); }
       writeEta();
     },
     // About to block the main thread until progress q: let the fill glide there over the expected time.

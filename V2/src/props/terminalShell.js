@@ -279,7 +279,7 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     get sheet() { return !!sheet; },              // Employees.xlsx is open: keys move its pointer (not busy either)
     get input() { return buf; },
     get cursor() { return cur; },
-    key, exec, update, screen, returnFromFeed, release, closeSheet, complete, resolve: lookup, prompt: () => promptSegs(),
+    key, exec, update, screen, returnFromFeed, release, closeSheet, selectCell, complete, resolve: lookup, prompt: () => promptSegs(),
     reset,
   };
   const touch = () => { shell.version++; };
@@ -600,39 +600,46 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
     histIdx = history.length;
     touch();
   }
+  // Touch and key navigation share the same read-only pointer.
+  function selectCell(row, col, readOnly = false) {
+    if (!sheet || !Number.isInteger(row) || !Number.isInteger(col)) return;
+    row = Math.max(0, Math.min(STAFF, row));
+    col = Math.max(0, Math.min(SHEET_COLS.length - 1, col));
+    if (sheet.row === row && sheet.col === col && sheet.readOnly === readOnly) return;
+    sheet = { row, col, readOnly };
+    touch();
+  }
   // A key while it's open: the pointer moves, q or Ctrl+C closes it, and anything that would type is refused.
   function sheetKey(e, ctrl) {
     const k = e.key;
     if (ctrl) { if (ctrlLetter(e) === 'c') closeSheet(); return; }
     if (k === 'q' || k === 'Q') { closeSheet(); return; }
-    const move = (dr, dc) => {
-      sheet.row = Math.max(0, Math.min(STAFF, sheet.row + dr));
-      sheet.col = Math.max(0, Math.min(SHEET_COLS.length - 1, sheet.col + dc));
-    };
-    const was = `${sheet.row},${sheet.col},${sheet.readOnly}`;
-    sheet.readOnly = false;
+    const { row, col } = sheet;
     switch (k) {
-      case 'ArrowUp': move(-1, 0); break;
-      case 'ArrowDown': case 'Enter': move(1, 0); break;
-      case 'ArrowLeft': move(0, -1); break;
-      case 'ArrowRight': move(0, 1); break;
-      case 'Tab': move(0, e.shiftKey ? -1 : 1); break;
-      case 'Home': sheet.col = 0; break;
-      case 'End': sheet.col = SHEET_COLS.length - 1; break;
-      case 'PageUp': sheet.row = 0; break;
-      case 'PageDown': sheet.row = STAFF; break;
-      default: sheet.readOnly = k.length === 1 || k === 'Backspace' || k === 'Delete';
+      case 'ArrowUp': return selectCell(row - 1, col);
+      case 'ArrowDown': case 'Enter': return selectCell(row + 1, col);
+      case 'ArrowLeft': return selectCell(row, col - 1);
+      case 'ArrowRight': return selectCell(row, col + 1);
+      case 'Tab': return selectCell(row, col + (e.shiftKey ? -1 : 1));
+      case 'Home': return selectCell(row, 0);
+      case 'End': return selectCell(row, SHEET_COLS.length - 1);
+      case 'PageUp': return selectCell(0, col);
+      case 'PageDown': return selectCell(STAFF, col);
+      default: selectCell(row, col, k.length === 1 || k === 'Backspace' || k === 'Delete');
     }
-    if (`${sheet.row},${sheet.col},${sheet.readOnly}` !== was) touch();
   }
   // It on the screen: a title bar, the formula bar, the column letters over a rule, the header and STAFF rows (the
   // unnamed column in red, the pointer's cell in inverse), and the status line at the bottom.
   function sheetRows() {
     const vr = [];
-    const line = (segs) => {
-      let t = ''; const a = [];
-      for (const [s, at] of segs) { t += s; for (let i = 0; i < s.length; i++) a.push(at); }
-      vr.push({ t: t.slice(0, cols), a: a.slice(0, cols) });
+    const line = (segs, row) => {
+      let t = ''; const a = [], cells = [];
+      for (const [s, at, col] of segs) {
+        if (col !== undefined) cells.push({ row, col, start: t.length, end: t.length + s.length });
+        t += s;
+        for (let i = 0; i < s.length; i++) a.push(at);
+      }
+      vr.push({ t: t.slice(0, cols), a: a.slice(0, cols), cells });
     };
     const { row, col } = sheet, NUM = 4, tab = 'Sheet1 ';
     line([[' Employees.xlsx'.padEnd(cols - tab.length) + tab, INV | DIM]]);
@@ -643,8 +650,8 @@ export function createShell({ state = () => ({ ran: false, cwd: HOME }), cols = 
       line([[String(r + 1).padStart(NUM - 1) + ' ', r === row ? BRIGHT | BOLD : DIM], ...SHEET_COLS.flatMap((c, j) => {
         const s = cell(r, j);
         const at = (r === 0 ? BRIGHT | BOLD : j === 2 ? RED | BRIGHT : NORM) | (r === row && j === col ? INV : 0);
-        return [['│', DIM], [c.right && r > 0 ? s.padStart(c.w - 1) + ' ' : (' ' + s).padEnd(c.w), at]];
-      })]);
+        return [['│', DIM], [c.right && r > 0 ? s.padStart(c.w - 1) + ' ' : (' ' + s).padEnd(c.w), at, j]];
+      })], r);
     }
     const body = vr.slice(0, rows - 1);
     while (body.length < rows - 1) body.push({ t: '', a: [] });

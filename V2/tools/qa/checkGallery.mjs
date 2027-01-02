@@ -7,6 +7,7 @@ import { openBrowser } from './browser.mjs';
 
 const path = resolve(process.argv[2] || 'tools/qa/out/gallery');
 const shots = JSON.parse(await readFile(join(path, 'cameras.json'), 'utf8'));
+const earlier = shots[0].earlierBuild;
 // Managed Chromium can prohibit all file: URLs. For that environment
 // expose only the gallery files through an offline Playwright fixture.
 const fixture = process.env.GALLERY_FIXTURE === '1';
@@ -82,6 +83,11 @@ try {
       return status.file;
     };
     assert.equal(await loaded(), shots[0].remaster);
+    if (earlier) {
+      const details = await page.locator('#technical').textContent();
+      assert.ok(details.includes(earlier) && details.includes(shots[0].remasterBuild));
+      assert.equal(await page.locator('#hint').textContent(), shots[0].note);
+    }
     if (process.env.OUT) {
       await mkdir(process.env.OUT, { recursive: true });
       await page.screenshot({ path: join(process.env.OUT, 'gallery-' + width + '.png'), animations: 'disabled' });
@@ -90,8 +96,8 @@ try {
     const press = (locator) => (touch ? locator.tap() : locator.click());
     const choose = (name) => press(page.getByRole('button', { name, exact: true }));
     for (const [mode, expected] of [
-      ['Remaster', '0'],
-      ['Original', '100'],
+      [earlier ? 'V2 after' : 'Remaster', '0'],
+      [earlier ? 'V2 before' : 'Original', '100'],
       ['Compare', '50'],
     ]) {
       await choose(mode);

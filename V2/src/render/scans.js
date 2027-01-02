@@ -1,4 +1,4 @@
-import { fitMap, localMap, dataFormat, shareMap } from './modelMaps.js';
+import { fitMap, localMap, dataFormat, shareMap, SurfaceMapLoader } from './modelMaps.js';
 import { GLTFLoader } from './gltf.js';
 import * as THREE from 'three';
 
@@ -6,7 +6,7 @@ import * as THREE from 'three';
 // Data maps are linear, with OpenGL (+Y) tangent-space normals.
 export const scans = {};
 export async function loadScans(compact = false) {
-  const loader = new THREE.TextureLoader().setPath(import.meta.env.BASE_URL + 'pbr/');
+  const loader = new SurfaceMapLoader().setPath(import.meta.env.BASE_URL + 'pbr/');
   async function load(file, srgb, repeat) {
     const t = await loader.loadAsync(file);
     if (srgb) t.colorSpace = THREE.SRGBColorSpace;

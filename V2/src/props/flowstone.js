@@ -129,7 +129,9 @@ export function growMinerals(rock, stations = [], inspect) {
   function emit(p, n, s, uv) {
     positions.push(p.x, p.y, p.z);
     normals.push(Math.round(n.x * 127), Math.round(n.y * 127), Math.round(n.z * 127));
-    colors.push(byte(s * col.x), byte(s * col.y), byte(s * col.z));
+    // Match the baked rock's RGBA layout. Both draws use the same
+    // material and can now share one program as well.
+    colors.push(byte(s * col.x), byte(s * col.y), byte(s * col.z), 255);
     lighting.push(Math.round(uv.x * 65535), Math.round(uv.y * 65535));
   }
   const q = new THREE.Vector3(),
@@ -268,7 +270,7 @@ export function growMinerals(rock, stations = [], inspect) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(positions, 3));
   geo.setAttribute('normal', new THREE.Int8BufferAttribute(normals, 3, true));
-  geo.setAttribute('color', new THREE.Uint8BufferAttribute(colors, 3, true));
+  geo.setAttribute('color', new THREE.Uint8BufferAttribute(colors, 4, true));
   geo.setAttribute('aLmUv', new THREE.Uint16BufferAttribute(lighting, 2, true));
   geo.setAttribute('aPart', new THREE.BufferAttribute(new Uint8Array(positions.length / 3), 1));
   geo.setIndex(indices);

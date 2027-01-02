@@ -8,7 +8,7 @@ import { join } from 'node:path';
 
 const dir = process.argv[2] || 'tools/qa/out/reel';
 const output = process.argv[3] || join(dir, 'Dreambound.mp4');
-const { width, height, seconds, fps } = JSON.parse(readFileSync(join(dir, 'reel.json'), 'utf8'));
+const { release, width, height, seconds, fps } = JSON.parse(readFileSync(join(dir, 'reel.json'), 'utf8'));
 const frames = seconds * fps;
 const channels = 2,
   hz = 48000;
@@ -44,6 +44,7 @@ const picture =
   (seconds - 0.68).toFixed(2) +
   ':d=0.68,scale=out_color_matrix=bt709:out_range=tv,format=yuv420p';
 const sound = 'volume=' + gain + 'dB,afade=t=in:d=0.42,afade=t=out:st=' + (seconds - 0.88).toFixed(2) + ':d=0.88';
+const title = 'Dreambound V2 · Fixed-step camera tour' + (release ? ' · Build ' + release : '');
 ffmpeg([
   '-n',
   '-framerate',
@@ -76,7 +77,7 @@ ffmpeg([
   '-movflags',
   '+faststart',
   '-metadata',
-  'title=Dreambound · In-engine tour',
+  'title=' + title,
   output,
 ]);
 const probe = JSON.parse(
@@ -85,6 +86,7 @@ const probe = JSON.parse(
 const video = probe.streams.find((s) => s.codec_type === 'video');
 const audio = probe.streams.find((s) => s.codec_type === 'audio');
 assert.equal(+video.nb_frames, frames);
+assert.equal(probe.format.tags.title, title);
 assert.deepEqual([video.width, video.height, audio.channels, +audio.sample_rate], [width, height, channels, hz]);
 assert.ok(Math.abs(+probe.format.duration - seconds) < 1 / fps);
 const decoded = ffmpeg([

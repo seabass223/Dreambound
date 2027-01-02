@@ -178,6 +178,53 @@ try {
       input.texture.dispose();
       input.depthTexture.dispose();
     }
+    // Pan past the last lamp in a dark passage. Only the cone should
+    // disappear, with no flash over the rest of the screen. Check the
+    // pendant at the former 1.7 changeover and at half power as well.
+    {
+      const w = 160, h = 90;
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      target.setSize(w, h);
+      const pixels = new Uint8Array(w * h * 4);
+      const depths = new Float32Array(w * h).fill((1 - camera.near / 38) / (1 - camera.near / camera.far));
+      for (let i = 0; i < depths.length; i++) if (i % w < w / 4) depths[i] = 0;
+      input.texture = new T.DataTexture(pixels, w, h);
+      input.depthTexture = new T.DataTexture(depths, w, h, T.RedFormat, T.FloatType);
+      input.texture.needsUpdate = input.depthTexture.needsUpdate = true;
+      input.width = w;
+      input.height = h;
+      atmo.uUnderground.value = 1;
+      const power = new T.Vector4();
+      const lamp = { world: new T.Vector3(0, 1, -7), view: new T.Vector3(), pendant: true, intensity: 1.85, line: 0 };
+      let ready = true;
+      pass.lamps = { ready: () => ready, lamps: [lamp], visible: [], power: { value: power } };
+      const draw = (strength) => {
+        power.x = strength / lamp.intensity;
+        pass.render(r, target, input);
+        const rgb = new Uint8Array(pixels.length);
+        r.readRenderTargetPixels(target, 0, 0, w, h, rgb);
+        return rgb;
+      };
+      const off = draw(0), faint = draw(.006), low = draw(.85), before = draw(1.699), after = draw(1.701);
+      ready = false;
+      const sealed = draw(1);
+      let lit = 0;
+      for (let i = 0; i < pixels.length; i++) {
+        if (i % 4 === 3) continue;
+        if (sealed[i]) throw Error('Mist outside the cave');
+        if ((i >> 2) % w < w / 4) {
+          if (off[i] || after[i]) throw Error('Mist in front of near plane');
+        } else if (!off[i]) throw Error('Haze missing in dark corridor');
+        if (Math.abs(faint[i] - off[i]) > 1 || Math.abs(before[i] - after[i]) > 1)
+          throw Error('Discontinuous lamp fade');
+        if (Math.abs(2 * low[i] - after[i] - off[i]) > 2) throw Error('Pendant changed shape');
+        if (after[i] - off[i] > 3) lit++;
+      }
+      if (lit < 60 || gl.getError()) throw Error('Missing lamp or GL error');
+      input.texture.dispose();
+      input.depthTexture.dispose();
+    }
     high.dispose();
     prior.dispose();
     pass.dispose();
@@ -214,7 +261,7 @@ try {
     );
   }
   assert.ok(on.length >= 12 && on.some((q) => q.mad > 0.04));
-  console.log('PASS filtered shafts');
+  console.log('PASS filtered shafts, continuous pendant fade, dark passage haze and near-plane clipping');
 } finally {
   await browser.close();
 }

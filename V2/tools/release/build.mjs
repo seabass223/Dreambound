@@ -15,7 +15,10 @@ const gzip = (bytes) => {
   return Buffer.concat([Buffer.from('IMW1'), gz]);
 };
 const here = (file) => path.join(out, file);
-const files = async () => (await readdir(out, { recursive: true })).sort();
+// Inventory names are URL paths, including on Windows. The worker and
+// model packing filters below must see exactly the same names as the SW.
+const files = async () =>
+  (await readdir(out, { recursive: true })).map((name) => name.split(path.sep).join('/')).sort();
 await build({
   base: './',
   build: { outDir: out, emptyOutDir: true, rolldownOptions: { output: { codeSplitting: false } } },

@@ -3,6 +3,8 @@ import { Rng, noise2 } from '../core/rng.js';
 import { patchMaterial, thinLeaf } from '../render/materials.js';
 import { InstancedLod } from '../render/lod.js';
 import { scans } from '../render/scans.js';
+import { erodeEdges, looseStone } from '../render/looseStone.js';
+import { makeRockGeometry } from './features.js';
 import { mat4, mergeParts } from './builders.js';
 
 // Bent, tapered sedge leaves. Each blade has its own roll, bow and lean,
@@ -80,6 +82,7 @@ export function plantBanks(ctx, stack, { stream, bedAt, start, onRock, path, tar
   const rng = new Rng(725);
   const beds = { sedge: [], rush: [], stone: [] };
   const colors = { sedge: [], rush: [], stone: [] };
+  const up = new THREE.Vector3(0, 1, 0), tilt = new THREE.Quaternion(), rotation = new THREE.Matrix4();
   // Follow the carved surface. An analytic ribbon's width is only an upper
   // bound: measure the waterline on both banks, including on sharp bends.
   const q = {};
@@ -110,19 +113,24 @@ export function plantBanks(ctx, stack, { stream, bedAt, start, onRock, path, tar
         const rushes = !stone && n > 0.28 && rng.next() < 0.26;
         const species = stone ? 'stone' : rushes ? 'rush' : 'sedge';
         const scale = stone ? rng.float(0.06, 0.225) : rng.float(0.42, 0.87) * (1 + 0.68 * n);
-        beds[species].push(
-          ...mat4(
-            x,
-            y - (stone ? 0.011 : 0),
-            z,
-            rng.next() * 6.28,
-            scale,
-            scale * (stone ? rng.float(0.42, 0.86) : 1),
-            scale * rng.float(0.68, 1.22)
-          ).elements
+        const turn = rng.next() * 6.28;
+        const pose = mat4(
+          x, y, z, turn, scale,
+          scale * (stone ? rng.float(.58, 1.15) : 1),
+          scale * rng.float(.68, 1.22)
         );
+        if (stone) {
+          // Align the broad face with the bank. Bury part of the stone
+          // along the same normal, including on the steeper outer bends.
+          const axis = stack.normalAt(x, z);
+          pose.setPosition(0, 0, 0);
+          pose.premultiply(rotation.makeRotationFromQuaternion(tilt.setFromUnitVectors(up, axis)));
+          const bury = .095 * scale;
+          pose.setPosition(x - axis.x*bury, y - axis.y*bury, z - axis.z*bury);
+        }
+        beds[species].push(...pose.elements);
         const light = rng.float(0.59, 1.12);
-        if (stone) colors.stone.push(light * 0.69, light * 0.84, light);
+        if (stone) colors.stone.push(light, .46 + .43*Math.cos(turn), water);
         else colors[species].push(light * rng.float(0.82, 1.21), light, light * 0.85);
       }
     }
@@ -136,24 +144,11 @@ export function plantBanks(ctx, stack, { stream, bedAt, start, onRock, path, tar
       { wind: { brush:true, sway: 0.17, flutter: 0.021 }, fadeDist: 28 }
     )
   );
-  const stoneMat = patchMaterial(
-    new THREE.MeshStandardMaterial({
-      roughness: 0.49,
-      roughnessMap: scans.rock.rough,
-      map: scans.rock.map,
-      normalMap: scans.rock.normal,
-      normalScale: new THREE.Vector2(0.38, 0.38),
-      envMapIntensity: 1.04,
-    }),
-    { fadeDist: 19 }
-  );
-  const pebble = new THREE.IcosahedronGeometry(1, 0);
-  const uv = pebble.attributes.uv;
-  for (let i = 0; i < uv.count; i++) uv.setXY(i, 0.3 * uv.getX(i), 0.27 * uv.getY(i));
+  const pebble = erodeEdges(makeRockGeometry(728, 1), .68);
   for (const [key, geometry, material, max] of [
     ['sedge', leaves, leafMat, 28],
     ['rush', rush(rng, leaves), leafMat, 28],
-    ['stone', pebble, stoneMat, 19],
+    ['stone', pebble, looseStone(), 19],
   ]) {
     if (!beds[key].length) continue;
     ctx.lod.addInstanced(
@@ -163,7 +158,7 @@ export function plantBanks(ctx, stack, { stream, bedAt, start, onRock, path, tar
         colors: new Float32Array(colors[key]),
         step: 2,
         cell: 11,
-        levels: [{ parts: [{ geometry, material, colored: true }], max, zoom: false }],
+        levels: [{ parts: [{ geometry, material, colored: true }], max, out: key === 'stone' ? [14, max] : null, zoom: false }],
       })
     );
   }

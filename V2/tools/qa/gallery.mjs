@@ -10,17 +10,41 @@ const titles = {
   bed: 'The cabin',
   garden: 'By the campfire',
   tower: 'Pines below the tower',
+  hatch: 'The bunker door',
+  stairwell: 'The stairs',
   hub: 'The junction',
   machinery: 'The generator',
+  sleepers: 'Oak steps',
+  hairpin: 'Around the hairpin',
+  descent: 'Looking back down',
+  mineTrail: 'The mine trail',
   mountain: 'The observatory',
   study: 'Inside the observatory',
   reeds: 'At the water’s edge',
+  shallows: 'The shallows',
+  bankStone: 'Stones at the bank',
+  whitewater: 'The rapids',
+  creekBend: 'A bend in the creek',
   river: 'Upstream',
   redwood: 'The old sequoia',
   gorge: 'The falls',
   tunnel: 'The passage',
   source: 'The spring',
   ravine: 'Under the rim',
+};
+// An optional second set isolates the last material and geometry changes.
+// Each folder remains a standalone offline gallery.
+const gallery = process.env.GALLERY_SET || 'single';
+assert.ok(['single', 'editions', 'islands'].includes(gallery));
+const notes = {
+  sleepers: 'Look at the iron pins and the grain along each step.',
+  hairpin: 'Follow the tapered boards around the inside of the bend.',
+  descent: 'Follow the worn gravel down the slope.',
+  mineTrail: 'See how the grass meets the edges of the path.',
+  shallows: 'Look for the dark band where the water meets the rocks.',
+  bankStone: 'Check where the stones meet the sloping bank.',
+  whitewater: 'Compare the foam where the water picks up speed.',
+  creekBend: 'Trace the wakes around the stones in the shallows.',
 };
 const [original, remaster, destination, selection] = process.argv.slice(2);
 if (!destination) throw new Error('Usage: node tools/qa/gallery.mjs original/ remaster/ output/ [trail,bed,…]');
@@ -29,6 +53,10 @@ const folders = [resolve(original), resolve(remaster)];
 assert.ok(!folders.includes(output) && folders[0] !== folders[1], 'Supply three different directories');
 const read = async (dir) => JSON.parse(await readFile(join(dir, 'views.json'), 'utf8'));
 const [a, b] = await Promise.all(folders.map(read));
+if (gallery === 'islands') {
+  for (const capture of [a, b]) assert.match(capture.boot?.release, /^\d{13}$/);
+  assert.notEqual(a.boot.release, b.boot.release);
+}
 const ids = selection ? selection.split(',') : Object.keys(titles).filter((k) => a[k] && b[k]);
 assert.ok(ids.length > 1 && new Set(ids).size === ids.length);
 await mkdir(join(output, 'images'), { recursive: true });
@@ -46,7 +74,12 @@ for (const id of ids) {
       'Different ' + key + ' at ' + id + '  ' + x + ' vs ' + y
     );
   }
-  const entry = { name: titles[id], id, ...left, aa: [before, after] };
+  const entry = { name: titles[id], id, ...left, aa: [before, after], remasterBuild: b.boot?.release };
+  if (gallery === 'islands') {
+    assert.equal(before, after, 'Different antialiasing at ' + id);
+    entry.earlierBuild = a.boot.release;
+    entry.note = notes[id];
+  }
   for (const [i, dir] of folders.entries()) {
     const source = join(dir, id + '.png');
     const data = await sharp(source).metadata();
@@ -78,7 +111,7 @@ for (const id of ids) {
         'Unaccounted geometry in ' + filename
       );
       costs.push(
-        [id, i ? 'remaster' : 'original', left.width, left.height, entry.aa[i], n, calls, triangles, ...passes].join(
+        [id, i ? 'remaster' : entry.earlierBuild || 'original', left.width, left.height, entry.aa[i], n, calls, triangles, ...passes].join(
           ','
         )
       );
@@ -107,6 +140,7 @@ for (const name of ['title', 'interface']) {
 await writeFile(
   join(output, 'index.html'),
   page.replace('/* CAPTURES */ []', () => JSON.stringify(views))
+    .replace("'/* SET */'", JSON.stringify(gallery))
 );
 await writeFile(join(output, 'cameras.json'), JSON.stringify(views, null, 2) + '\n');
 await writeFile(join(output, 'workload.csv'), costs.join('\n') + '\n');

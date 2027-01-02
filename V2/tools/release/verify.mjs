@@ -3,6 +3,7 @@
 // Meshopt's triangle codec can rotate a triangle a,b,c to b,c,a.
 // This preserves its winding, point order around the face and visibility.
 import { readFile, readdir } from 'node:fs/promises';
+import { join, relative, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { NodeIO } from '@gltf-transform/core';
 import { ALL_EXTENSIONS } from '@gltf-transform/extensions';
@@ -19,7 +20,11 @@ const plan = JSON.parse(await readFile(path + 'release.json', 'utf8'));
 const stats = { files: 0, bytes: 0, models: 0, vertices: 0, images: 0, pixels: 0, archives: 0 };
 const hash = (data) => createHash('sha256').update(data).digest('hex');
 const rgba = (bytes) => sharp(bytes).ensureAlpha().raw().toBuffer();
-const original = new Set(await readdir('public', { recursive: true }));
+const original = new Set(
+  (await readdir('public', { recursive: true, withFileTypes: true }))
+    .filter((entry) => entry.isFile())
+    .map((entry) => relative('public', join(entry.parentPath, entry.name)).split(sep).join('/'))
+);
 const fail = [];
 const same = (a, b) =>
   Buffer.from(a.buffer, a.byteOffset, a.byteLength).equals(Buffer.from(b.buffer, b.byteOffset, b.byteLength));
@@ -69,6 +74,7 @@ async function model(a, b) {
 }
 for (const { path: file, hash: id, size } of plan.files) {
   try {
+    assert.ok(!file.includes('\\'), 'inventory must use URL paths');
     let bytes = await readFile(path + file);
     assert.equal(bytes.length, size, file + ' size');
     assert.equal(hash(bytes), id, file + ' hash');
@@ -78,7 +84,7 @@ for (const { path: file, hash: id, size } of plan.files) {
       bytes = gunzipSync(bytes.subarray(4));
       stats.archives++;
     }
-    if (!original.has(file)) continue;
+    if (!original.delete(file)) continue;
     const src = await readFile('public/' + file);
     if (file.endsWith('.glb')) await model(src, bytes);
     else if (/\.(png|jpg|webp)$/.test(file)) {
@@ -95,6 +101,7 @@ for (const { path: file, hash: id, size } of plan.files) {
 }
 console.log(stats);
 assert.deepEqual(fail, []);
+assert.deepEqual([...original], [], 'public files missing from the release inventory');
 assert.equal(stats.bytes, plan.total);
 console.log(
   'PASS inventory, image pixels, mesh attributes, triangle winding, node hierarchy and animation samples'

@@ -37,6 +37,9 @@ export function createFall(ctx) {
     let wx = 0, wz = 0;
     for (const { st, reach } of stacks) {
       const lx = f.x - st.cx, lz = f.z - st.cz, d = Math.hypot(lx, lz);
+      // A camera jump during a fall can put the player on a stack's
+      // axis. There is no outward direction to normalise at that point.
+      if (d === 0) continue;
       // Outward speed that clears the wall at each point ahead in time, where the walk's own speed carries the
       // capsule (a fall along the wall passes columns); what is already close gets 0.25 s.
       let need = 0;
@@ -46,7 +49,8 @@ export function createFall(ctx) {
         const y = f.y + vy * ahead, th = Math.atan2(lz + vz * ahead, lx + vx * ahead);
         // A capsule's width to either side too, so a fin beside the path (the theta=0 seam) is seen coming.
         let R = -Infinity;
-        for (const a of [th - CLEAR / pd, th, th + CLEAR / pd]) {
+        const spread = pd === 0 ? Math.PI : CLEAR / pd;
+        for (const a of [th - spread, th, th + spread]) {
           R = Math.max(R, st.wallRadius(a, y) ?? -Infinity, st.wallRadius(a, y + PLAYER.height) ?? -Infinity);
           if (st.buttressAt) {
             // Unlike the sloping wall a buttress starts abruptly at its

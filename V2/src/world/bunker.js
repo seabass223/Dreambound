@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { materials, patchMaterial } from '../render/materials.js';
+import { doorFace, doorSteel } from '../render/bunkerDoor.js';
 import { atmo } from '../render/atmosphere.js';
-import { Textures } from '../render/textures.js';
 import { addKeepOut } from '../render/lod.js';
 import { noise2 } from '../core/rng.js';
 import { placeBunkerRoom } from '../props/bunkerRoom.js';
@@ -159,7 +159,7 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
     q([V(-HW, y, z0), V(HW, y, z0), V(HW, y + RISE, z0), V(-HW, y + RISE, z0)], UX, UY, dim, PZ);   // (seen climbing up)
   }
 
-  // ---- the room: its shell (collision always; drawn only when there's no model of it) ----
+  // ---- the room: collision shell, also the backing behind the model ----
   const nShell = geos.length;
   const rc = floor + ROOM.h;
   q([V(-ROOM.hw, floor, zRoom), V(ROOM.hw, floor, zRoom), V(ROOM.hw, floor, zBack), V(-ROOM.hw, floor, zBack)], UX, UZ, dim, PY);
@@ -180,8 +180,28 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
   q([V(-eh, eH, zBack), V(eh, eH, zBack), V(eh, eH, zp), V(-eh, eH, zp)], UX, UZ, dim, NY);
   q([V(-eh, floor, zBack), V(eh, floor, zBack), V(eh, floor, zp), V(-eh, floor, zp)], UX, UZ, dim, PY);
 
-  const geo = mergeGeometries(geos.map((g) => g.toNonIndexed()), false);
-  batcher.add(asset ? mergeGeometries(geos.slice(0, nShell).map((g) => g.toNonIndexed()), false) : geo, M.concrete, F.m);
+  const panels = geos.map(g => g.toNonIndexed());
+  const geo = mergeGeometries(panels, false);
+  if (asset) {
+    // At high resolution the separate lightmapped faces can admit a
+    // sliver of sky at the ceiling or around the inset floor plate.
+    // Offset the lining 2 cm, keeping the stair mouth flush. Clear the
+    // 16 cm drain. The collision mesh retains the playable dimensions.
+    for (const panel of panels.slice(nShell)) {
+      const { position, color } = panel.attributes;
+      for (let i = 0; i < position.count; i++) {
+        const x = position.getX(i), y = position.getY(i), z = position.getZ(i);
+        const mouth = z < zRoom + .01 && Math.abs(x) < HW + .01;
+        position.setXYZ(i,
+          mouth ? x : x + Math.sign(x) * .02,
+          y + (y < floor + .01 ? -.2 : .02),
+          z + (z < zRoom + .01 ? -.02 : .02)
+        );
+        color.setXYZ(i, .08, .074, .07);
+      }
+    }
+  }
+  batcher.add(asset ? mergeGeometries(panels.slice(0, nShell), false) : geo, M.concrete, F.m);
 
   // ---- collision: its own surfaces, as the caves' (the roof too: the ground under the hood is cut away) ----
   collider.addGeometry(geo, F.m);
@@ -202,12 +222,8 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
   parts.push(new THREE.BoxGeometry(0.16, 0.035, 0.035).translate(-leafW + 0.15, 1.18, 0.11));
   for (const y of [0.45, 1.85]) parts.push(new THREE.BoxGeometry(0.22, 0.05, 0.03).translate(-leafW + 0.13, y, 0.1));
   for (const y of [0.35, 1.95]) parts.push(new THREE.BoxGeometry(0.34, 0.06, 0.012).translate(-0.18, y, 0.014));
-  const leafGeo = mergeGeometries(parts.map((g) => { g.setAttribute('color', new THREE.Float32BufferAttribute(new Array(g.attributes.position.count * 3).fill(0.9), 3)); return g.toNonIndexed(); }), false);
-  // Painted steel, the paint gone chalky: an olive grey (bare metal goes black out here in the trees' shade).
-  const paint = patchMaterial(new THREE.MeshStandardMaterial({
-    name: 'bunker_door', vertexColors: true, map: Textures.metal().map, color: new THREE.Color(0x7d8474), roughness: 0.75, metalness: 0.25, envMapIntensity: 0.5,
-  }));
-  const leafMesh = new THREE.Mesh(leafGeo, paint);
+  const leafGeo = mergeGeometries(parts.map((part, i) => doorFace(part, i === 1 || i === 2)), false);
+  const leafMesh = new THREE.Mesh(leafGeo, doorSteel());
   leafMesh.castShadow = true; leafMesh.receiveShadow = true;
   leaf.add(leafMesh);
   const root = new THREE.Group();
@@ -253,6 +269,13 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
     const l = local(p);
     return l.z >= zp && l.z <= zp + PLATE.car + 0.3 && Math.abs(l.x) < ROOM.hw + 0.5 && l.y > floor - 0.5 && l.y < floor + PLATE.h;
   };
+  // Include the entire stairwell, roof, outer door and the back of the
+  // lift. Use the actual door position, including its locked rattle.
+  const shell = new THREE.Box3(V(-ROOM.hw - 1, floor - 1, -1), V(ROOM.hw + 1, 4, zp + PLATE.car + 1)).applyMatrix4(F.m);
+  // The closed panel still leaves a centimetre of daylight on each edge.
+  const aperture = new THREE.Box3(V(-DOOR.hw, DOOR.y0, 0), V(DOOR.hw, DOOR.y1, WALL)).applyMatrix4(F.m).expandByScalar(0.08);
+  const enclosed = (p) => open === 0 && target === 0 && !jiggle &&
+    shell.containsPoint(p) && (inCar(p) || inside(p));
   // How shut off from the outside it is here (0..1, for the sound): not at all on the landing with the door open, more
   // the further down the stair, wholly in the room and the car; and everywhere in there once the door is shut.
   const sealed = (p) => {
@@ -338,6 +361,15 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
 
   // ---- the room's model (props/bunkerRoom.js) ----
   const room = asset ? placeBunkerRoom(ctx, asset, { F, P, parent: root, near, inside, inCar, isOpen: () => open > 0.02, lamp: lampLight }) : null;
+  if (room) {
+    // Keep the interior out of the island's baked exterior and distant
+    // proxy. Draw it only alongside the room, using the same world frame.
+    const lining = new THREE.Mesh(mergeGeometries(panels.slice(nShell), false).applyMatrix4(F.m), M.concrete);
+    lining.name = 'bunker-lining';
+    lining.receiveShadow = true;
+    lining.intersectsFrustum = f => room.group.visible && room.view.visible && f.intersectsObject(lining);
+    ctx.surface.add(lining);
+  }
 
   // The elevator's top end: its plate behind the room's back wall, facing back toward the stair; its call button on the
   // wall's face beside the doorway (plate-local; the plate faces the room, so its +x is the room's -x).
@@ -353,7 +385,7 @@ export function buildBunker(ctx, stack, { batcher, collider, frame, asset = null
     carCollider.build = function (...a) { room.finish(); this.build = build; return build.apply(this, a); };
   }
   return {
-    station, inside, inCar, sealed, frame: F, root,
+    station, inside, inCar, sealed, enclosed, shell, aperture, frame: F, root,
     door: { isOpen: () => target === 1, set(o) { target = open = o ? 1 : 0; state.open = !!o; apply(); } },
     room, terminal: room?.terminal ?? null, seat: room?.seat ?? null, spawn: room?.spawn ?? null,
   };

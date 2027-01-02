@@ -1,4 +1,4 @@
-import { RedFormat, RGFormat, RGBAFormat, TextureLoader } from 'three';
+import { FileLoader, ImageBitmapLoader, RedFormat, RGFormat, RGBAFormat, Texture, TextureLoader } from 'three';
 
 // A texture's top mip for this device. Downloads, caches and saves always
 // refer to the same full-size art. Keep data-dependent and readable charts
@@ -37,19 +37,57 @@ export function dataFormat(name) {
   return RGBAFormat;
 }
 
-// Limit the number of simultaneous full-size decodes on a phone. Transfer a
-// resized bitmap to WebGL directly where supported, saving canvas backing
-// stores. These glTF maps use unflipped UVs. The non-glTF cave tiles keep
-// their original HTMLImage source and WebGL's flip on upload.
+// These unflipped atlases took up to 77 ms to decode during texSubImage2D.
+// Prepare desktop bitmaps in parallel with world loading. On phones leave
+// the image backing stores reclaimable and prepare the local maps in transit.
+const predecode =
+  /^(?:cave_lm[01]|elevator_(?:ext|int)_albedo|shed_atlas|observatory_ao|mine_ao|lounge_(?:lm|map|rug|prints)|tower_kit_albedo|bunker_(?:lm|decal|floor|floor_rough))\.png$/;
+const encoded = new WeakMap();
+export class SurfaceMapLoader extends TextureLoader {
+  async loadAsync(url, progress) {
+    const file = url.split('/').pop();
+    const papers = file === 'survey.webp';
+    if ((papers || predecode.test(file)) && typeof createImageBitmap === 'function') {
+      try {
+        if (compact) {
+          // Use one response for the ordinary image and later decodes.
+          // The lift interior also passes through this queue at startup.
+          if (!papers && !full.test(file)) return super.loadAsync(url, progress);
+          const loader = new FileLoader(this.manager).setPath(this.path).setResponseType('blob');
+          const blob = await loader.loadAsync(url, progress);
+          const local = URL.createObjectURL(blob);
+          try {
+            const texture = await new TextureLoader(this.manager).loadAsync(local);
+            encoded.set(texture.image, blob);
+            return texture;
+          } finally {
+            URL.revokeObjectURL(local);
+          }
+        }
+        const loader = new ImageBitmapLoader(this.manager).setPath(this.path);
+        const texture = new Texture(await loader.loadAsync(url));
+        texture.flipY = false;
+        texture.needsUpdate = true;
+        return texture;
+      } catch {
+        // Some browsers only support a subset of bitmap sources and options.
+      }
+    }
+    return super.loadAsync(url, progress);
+  }
+}
+
+// Limit simultaneous full-size decodes. Transfer resized bitmaps directly
+// to WebGL where supported, saving canvas backing stores.
 let jobs = 0;
 const waiting = [];
-export class ModelMapLoader extends TextureLoader {
+export class ModelMapLoader extends SurfaceMapLoader {
   async loadAsync(url, progress) {
     if (compact && jobs >= 6) await new Promise((r) => waiting.push(r));
     jobs++;
     try {
-      const t = await super.loadAsync(url, progress);
       const file = url.split('/').pop();
+      const t = await super.loadAsync(url, progress);
       const limit = full.test(file) ? Infinity : /normal|rough/.test(file) ? 512 : 1024;
       await fitMap(t, compact ? limit : Infinity);
       t.format = dataFormat(file);
@@ -62,6 +100,85 @@ export class ModelMapLoader extends TextureLoader {
   }
 }
 
+// The head of the landing queue owns at most one temporary bitmap. A
+// decode from an HTMLImageElement can block the calling thread even when
+// the API returns a promise. Decode from the compressed response instead.
+export function mapUpload(renderer) {
+  let pending;
+  function cancel() {
+    pending?.bitmap?.close();
+    pending = null;
+  }
+  async function decode(job, blob) {
+    try {
+      const image = await createImageBitmap(blob, { premultiplyAlpha: 'none', colorSpaceConversion: 'none' });
+      if (pending === job && image.width === job.source.width && image.height === job.source.height)
+        job.bitmap = image;
+      else image.close();
+    } catch {
+      // Unsupported options or memory pressure leave the original usable.
+    }
+    job.ready = true;
+  }
+  function step(texture) {
+    const source = texture.image;
+    const blob = encoded.get(source);
+    if (pending && (pending.source !== source || texture.flipY || texture.premultiplyAlpha)) cancel();
+    if (!blob || texture.flipY || texture.premultiplyAlpha) {
+      renderer.initTexture(texture);
+      return true;
+    }
+    if (!pending) {
+      pending = { source, start: performance.now(), frames: 0 };
+      decode(pending, blob);
+    }
+    // Never hold up the rest of a short ride for a stalled decoder.
+    if (!pending.ready && ++pending.frames <= 16 && performance.now() - pending.start < 250) return false;
+    try {
+      if (pending.bitmap) texture.image = pending.bitmap;
+      renderer.initTexture(texture);
+    } finally {
+      // The GPU has its own copy. Keep the original for context restore.
+      texture.image = source;
+      cancel();
+    }
+    return true;
+  }
+  return { step, cancel };
+}
+
+async function resizedBitmap(src, width, height, flip = false) {
+  if (typeof createImageBitmap !== 'function') return;
+  try {
+    const bm = await createImageBitmap(src, {
+      resizeWidth: width,
+      resizeHeight: height,
+      imageOrientation: flip ? 'flipY' : 'none',
+      premultiplyAlpha: 'none',
+      resizeQuality: 'high',
+    });
+    if (bm.width === width && bm.height === height) return bm;
+    bm.close();
+  } catch {
+    // Older Safari supports fewer bitmap options.
+  }
+}
+
+// The same lettering is read at arm's length and seen from the next
+// island. Give the telescope its own top mip on touch. Its GPU copy can
+// leave with the observatory, independently of the full catwalk texture.
+export async function telescopeMap(t) {
+  if (!compact || t.image.width <= 1024) return;
+  const image = await resizedBitmap(encoded.get(t.image) || t.image, 1024, 1024);
+  if (!image) return;
+  const map = new Texture(image);
+  map.flipY = false;
+  map.colorSpace = t.colorSpace;
+  map.anisotropy = t.anisotropy;
+  map.needsUpdate = true;
+  return localMap('mountain', map);
+}
+
 export async function fitMap(t, limit, flip = false) {
   const src = t.image;
   imageStats.maps++;
@@ -70,22 +187,7 @@ export async function fitMap(t, limit, flip = false) {
     const k = limit / Math.max(src.width, src.height);
     const width = Math.round(src.width * k),
       height = Math.round(src.height * k);
-    let image;
-    if (typeof createImageBitmap === 'function') {
-      try {
-        const bm = await createImageBitmap(src, {
-          resizeWidth: width,
-          resizeHeight: height,
-          imageOrientation: flip ? 'flipY' : 'none',
-          premultiplyAlpha: 'none',
-          resizeQuality: 'high',
-        });
-        if (bm.width === width && bm.height === height) image = bm;
-        else bm.close();
-      } catch {
-        /* Older Safari supports fewer bitmap options. */
-      }
-    }
+    let image = await resizedBitmap(src, width, height, flip);
     if (!image) {
       const c = document.createElement('canvas');
       c.width = width;
@@ -130,8 +232,10 @@ export function localMap(area, texture) {
   return texture;
 }
 
-// A lost graphics context revokes every GPU allocation at once.
+// Release the old context's listeners before the next texture eviction.
+// The CPU images and ownership groups survive for the return journey.
 export function resetMaps() {
+  for (const t of live) t.dispose();
   live.clear();
 }
 

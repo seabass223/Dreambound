@@ -3,7 +3,7 @@
 // REAL=1 runs the packed game and records its actual callback intervals.
 import assert from 'node:assert/strict';
 import { mkdir, readFile } from 'node:fs/promises';
-import { openBrowser } from './browser.mjs';
+import { openBrowser, phone } from './browser.mjs';
 import { rateText, readings, softwareDetected } from './device/readings.js';
 
 const base = new URL(process.env.DEVICE_URL || 'http://127.0.0.1:4182/Device/');
@@ -31,7 +31,7 @@ assert.throws(() => readings([{ intervalMs: 0 }]));
 let slow = false;
 const mock = () => `<!doctype html><div id="veil"></div><script>
   const idle = () => {};
-  window.preloadStats = {readyAt: 230};
+  window.preloadStats = {readyAt: 230, release: '1700000000123'};
   window.ctx = {settings: {open:false}, lod: {field: 1}};
   window.capture = {begin: idle, end: idle};
   window.clock = {};
@@ -54,7 +54,12 @@ const mock = () => `<!doctype html><div id="veil"></div><script>
 </script>`;
 
 const browser = await openBrowser();
-const page = await browser.newPage({ viewport: real ? { width: 704, height: 396 } : { width: 1280, height: 720 } });
+const mobile = real && process.env.MOBILE === '1';
+const size = mobile ? phone.viewport : { width: 704, height: 396 };
+const viewport = real
+  ? { width: +(process.env.WIDTH || size.width), height: +(process.env.HEIGHT || size.height) }
+  : { width: 1280, height: 720 };
+const page = await browser.newPage(mobile ? { ...phone, viewport } : { viewport });
 page.setDefaultTimeout(120000);
 const problems = [];
 page.on('pageerror', (e) => problems.push(e.message));
@@ -89,6 +94,19 @@ try {
     await page.locator('#warning').waitFor();
     assert.match(await page.locator('#warning').textContent(), /rotated/);
   }
+  await measure('readings');
+  if (real && process.env.WARM === '1') await measure('warm');
+  assert.deepEqual(external, []);
+  assert.deepEqual(problems, []);
+  console.log(
+    'PASS six views, readings, no external requests, no save writes and clean shutdown',
+    real ? 'in the packed game' : 'with a simulated clock'
+  );
+} finally {
+  await browser.close();
+}
+
+async function measure(name) {
   await page.click('#run');
   await page.waitForFunction(
     () => !document.getElementById('track').hidden || !document.getElementById('warning').hidden
@@ -99,8 +117,15 @@ try {
   assert.equal(await page.evaluate(() => localStorage.getItem('dreambound.save.v1')), 'unchanged');
   assert.equal(await page.locator('iframe').count(), 0);
   const [file] = await Promise.all([page.waitForEvent('download'), page.locator('#save').click()]);
-  await file.saveAs(out + '/readings.json');
-  const data = JSON.parse(await readFile(out + '/readings.json'));
+  const path = out + '/' + name + '.json';
+  await file.saveAs(path);
+  const data = JSON.parse(await readFile(path));
+  const expectedRelease = real ? process.env.EXPECTED_RELEASE : '1700000000123';
+  if (expectedRelease) assert.equal(data.release, expectedRelease);
+  if (data.release) {
+    assert.ok((await page.locator('#summary').textContent()).endsWith('Build ' + data.release + '.'));
+    assert.equal(file.suggestedFilename(), 'Dreambound-device-' + data.release + '.json');
+  }
   assert.equal(data.views.length, 6);
   assert.equal(await page.locator('#software').isVisible(), data.softwareDetected);
   if (!real) assert.equal(data.softwareDetected, false);
@@ -115,7 +140,10 @@ try {
     }
   }
   assert.deepEqual(data.overall, readings(data.views.flatMap((view) => view.samples)));
-  if (real) await screenshot('software');
+  if (real) {
+    console.log(name, browser.version(), data.viewport, data.softwareDetected ? 'software' : 'no software flag', data.overall);
+    await screenshot(name);
+  }
   else {
     for (const [width, height] of [
       [390, 844],
@@ -135,12 +163,4 @@ try {
     assert.ok(await page.locator('#few').isVisible());
     await screenshot('software-fixture');
   }
-  assert.deepEqual(external, []);
-  assert.deepEqual(problems, []);
-  console.log(
-    'PASS six views, readings, no external requests, no save writes and clean shutdown',
-    real ? 'in the packed game' : 'with a simulated clock'
-  );
-} finally {
-  await browser.close();
 }

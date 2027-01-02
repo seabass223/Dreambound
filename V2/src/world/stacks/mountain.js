@@ -5,7 +5,7 @@ import { Rng, smoothstep, clamp, fbm2 } from '../../core/rng.js';
 import { Stack } from '../terrain.js';
 import { Batcher, ColliderBuilder, mat4 } from '../builders.js';
 import { scatter } from '../features.js';
-import { layoutTrail, buildMountainTrail, dressTrail, crownClear } from '../mountainPath.js';
+import { TRAIL, layoutTrail, buildMountainTrail, dressTrail, crownClear } from '../mountainPath.js';
 import { placeObservatory } from '../../props/observatory.js';
 import { createElevator } from '../../props/elevator.js';
 import { placeShed } from '../../props/shed.js';
@@ -76,6 +76,15 @@ export function buildMountain(ctx) {
   // Nothing instanced (grass, flowers, pebbles) grows through its pebbles: hidden once the scatter is built
   // (world/index.js), so none of it is drawn again and everything else stays where it was (see tools/regress).
   stack.finish = () => ctx.lod.hideInstancesWhere((x, y, z) => spur.on(x, z, q) && Math.abs(y - q.y) < 2);
+  // Keep the seeded clumps along the timber, but fit the splayed blades
+  // to the verge. Where the mine spur breaks up, let the meadow close in.
+  stack.grassRadius = (x, z) => {
+    const edge = trail.near(x, z, q).d - TRAIL.width / 2;
+    spur.near(x, z, q);
+    if (q.d > 2 || q.s >= spur.ends.tread) return edge;
+    const [left, right] = spur.span(q.s);
+    return Math.min(edge, q.d - Math.max(-left, right));
+  };
   // The mine adit (props/mine.js) in the south hillside: its cut and the hole behind its portal are the cap's, so they
   // go in before it is built.
   const mineF = mineFrame(stack, { sx, sz });
@@ -95,7 +104,10 @@ export function buildMountain(ctx) {
   alpineSoil(stack);
   scree(ctx,stack,trail,spur,mineF,sx,sz);
   // The path's walking surface is a collider of its own (its own BVH; all of it walkable, see mountainPath.js).
-  buildMountainTrail(trail, batcher, ctx.lateCollider('mountain-trail'), { open: [spur] });
+  // The renderer and the LOD cooker both need the fitted turn geometry.
+  // Collision and the survey use the original smooth ribbon.
+  const detailed = !!(ctx.renderer?.isWebGLRenderer || ctx.renderGeometry);
+  buildMountainTrail(trail, batcher, ctx.lateCollider('mountain-trail'), { open: [spur], detailed });
   // The spur: no collider (you walk on the cap under it); one tread with the trail's where they part.
   buildMountainTrail(spur, batcher, null, { seed: 9, ground: (x, z) => stack.heightAt(x, z), over: trail });
   ctx.mountainTrail = trail;   // (main.js: footsteps on its pebbles and ties)

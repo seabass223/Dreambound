@@ -32,7 +32,8 @@ function fixtures(pieces, origin) {
     bulb.world = p.clone().add(origin);
     bulb.hub=r<15;
     bulb.view=new THREE.Vector3();
-    bulb.intensity = r < 1 ? 1.85 : r < 15 ? 0.9 : 0.58;
+    bulb.pendant = r < 1;
+    bulb.intensity = bulb.pendant ? 1.85 : bulb.hub ? 0.9 : 0.58;
     list.push(bulb);
   }
   return list;
@@ -116,7 +117,7 @@ function drift(root, lamps, lines, time) {
     points = [],
     seeds = [];
   for (const lamp of lamps) {
-    const pendant = lamp.intensity > 1;
+    const { pendant } = lamp;
     const radius = pendant ? 2.1 : 0.76,
       height = pendant ? 5.4 : 1.8;
     for (let i = 0; i < (pendant ? 165 : 26); i++) {
